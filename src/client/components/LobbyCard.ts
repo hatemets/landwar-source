@@ -144,6 +144,7 @@ export function lobbyCard({
         label,
         text: m.turnsOff ? translateText(m.labelKey) : label,
         struck: m.turnsOff === true,
+        tip: modifierTip(m),
       };
     })
     .sort((a, b) => b.text.length - a.text.length);
@@ -161,7 +162,12 @@ export function lobbyCard({
 
   return html`
     <button
-      @click=${onClick}
+      @click=${() => {
+        // A tap on a tag shows its tooltip and joins at once; the tooltip
+        // must not stay over the join modal.
+        hideFloatingTooltip();
+        onClick();
+      }}
       ?disabled=${disabled}
       aria-disabled=${blocked}
       class="menu-lobby-card group @container relative block w-full text-left ${state}"
@@ -212,8 +218,9 @@ export function lobbyCard({
           const label = translateText(m.badgeKey, m.badgeParams);
           return html`<span
             class="menu-lobby-card__tag menu-lobby-card__icon-tag"
-            title=${label}
             aria-label=${label}
+            @mouseenter=${hoverTip([modifierTip(m)])}
+            @mouseleave=${hideFloatingTooltip}
             >${MODIFIER_ICONS[m.labelKey]!()}</span
           >`;
         })}
@@ -223,8 +230,9 @@ export function lobbyCard({
             (m) =>
               html`<span
                 class="menu-lobby-card__tag ${m.struck ? "line-through" : ""}"
-                title=${m.label}
                 aria-label=${m.label}
+                @mouseenter=${hoverTip([m.tip])}
+                @mouseleave=${hideFloatingTooltip}
                 >${m.text}</span
               >`,
           )}
@@ -233,8 +241,9 @@ export function lobbyCard({
             ? html`<span class="menu-lobby-card__tag">${t}</span>`
             : html`<span
                 class="menu-lobby-card__tag menu-lobby-card__icon-tag"
-                title=${t.label}
                 aria-label=${t.label}
+                @mouseenter=${hoverTip([{ title: t.label }])}
+                @mouseleave=${hideFloatingTooltip}
                 >${TAG_ICONS[t.icon]()}${t.text}</span
               >`,
         )}
@@ -250,10 +259,66 @@ function goldTag(gold: ModifierInfo[]): TemplateResult {
     .join(", ");
   return html`<span
     class="menu-lobby-card__tag menu-lobby-card__gold"
-    title=${label}
     aria-label=${label}
+    @mouseenter=${hoverTip(gold.map(modifierTip))}
+    @mouseleave=${hideFloatingTooltip}
     >${coinIcon()}${gold.map((m) => m.formattedValue).join(" · ")}</span
   >`;
+}
+
+/** One entry in a tag's hover tooltip: the setting, then what it does. */
+interface TagTip {
+  title: string;
+  detail?: string;
+}
+
+// What each modifier does, keyed by badgeKey. A modifier without an entry
+// shows its name alone.
+const MODIFIER_DETAIL_KEYS: Record<string, string | undefined> = {
+  "public_game_modifier.starting_gold":
+    "public_game_modifier.starting_gold_desc",
+  "public_game_modifier.gold_multiplier":
+    "public_game_modifier.gold_multiplier_desc",
+  "public_game_modifier.nukes_disabled":
+    "public_game_modifier.nukes_disabled_desc",
+  "public_game_modifier.compact_map": "public_game_modifier.compact_map_desc",
+  "public_game_modifier.random_spawn": "public_game_modifier.random_spawn_desc",
+  "public_game_modifier.water_nukes": "public_game_modifier.water_nukes_desc",
+  "public_game_modifier.ports_disabled":
+    "public_game_modifier.ports_disabled_desc",
+  "public_game_modifier.sams_disabled":
+    "public_game_modifier.sams_disabled_desc",
+  "public_game_modifier.disable_alliances":
+    "public_game_modifier.disable_alliances_desc",
+};
+
+function modifierTip(m: ModifierInfo): TagTip {
+  const detailKey = MODIFIER_DETAIL_KEYS[m.badgeKey];
+  return {
+    title: translateText(m.badgeKey, m.badgeParams),
+    detail: detailKey ? translateText(detailKey, m.badgeParams) : undefined,
+  };
+}
+
+/**
+ * A mouseenter handler that shows `tips` at once in a floating tooltip. The
+ * native title tooltip waits about a second and can't explain a short value
+ * such as "x10".
+ */
+function hoverTip(tips: TagTip[]): (e: Event) => void {
+  const content = html`<div class="flex flex-col gap-1.5">
+    ${tips.map(
+      (t) =>
+        html`<div class="flex flex-col gap-0.5">
+          <span class="font-semibold">${t.title}</span>
+          ${t.detail
+            ? html`<span class="text-white/80">${t.detail}</span>`
+            : nothing}
+        </div>`,
+    )}
+  </div>`;
+  return (e: Event) =>
+    showFloatingTooltip(e.currentTarget as HTMLElement, content);
 }
 
 /** A stack of gold coins, drawn before the gold tag's values. */

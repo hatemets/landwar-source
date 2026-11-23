@@ -293,10 +293,17 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   border-radius: var(--field-radius);
 }
 
+/* MainLayout caps every page at 1152px; the home page board needs 1383px. */
+@media (min-width: 1024px) {
+  body:not(.page-open) main-layout > main > div {
+    max-width: 1431px;
+  }
+}
+
 .menu-player-identity {
   position: relative;
   z-index: 2;
-  width: min(100% - 48px, 1120px);
+  width: min(100% - 48px, 1383px);
   margin: 28px auto 0;
   padding: 0;
 }
@@ -345,10 +352,12 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   background: var(--field-raised);
 }
 
+/* Five 267px tiles; the upcoming column keeps its 623px, the globe column
+   takes the rest. */
 .menu-play-board {
   display: grid;
-  width: min(100% - 48px, 1120px);
-  grid-template-columns: minmax(230px, 0.82fr) minmax(0, 1.18fr);
+  width: min(100% - 48px, 1383px);
+  grid-template-columns: minmax(230px, 1.14fr) minmax(0, 1fr);
   align-items: start;
   gap: 28px 48px;
   margin: 40px auto 80px;
@@ -357,7 +366,7 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
 .menu-action-rail {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
 }
 .menu-action {
@@ -561,7 +570,7 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   grid-column: 1;
   grid-row: 2;
   width: 100%;
-  max-width: 420px;
+  max-width: 690px;
   aspect-ratio: 1;
   justify-self: center;
   pointer-events: none;
@@ -1817,6 +1826,10 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   .menu-action-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  /* The odd fifth tile spans the row rather than sit alone in half of it. */
+  .menu-action-rail > .menu-action:nth-of-type(5) {
+    grid-column: 1 / -1;
   }
   .menu-lobbies,
   .menu-globe {

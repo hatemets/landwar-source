@@ -279,6 +279,10 @@ const FAQ: readonly [string, string][] = [
     "Are all players in public games real people?",
     "Not always. When few players are online, public games also include AI players.",
   ],
+  [
+    "What do the blue and green dots next to player names mean?",
+    "They show who is in the lobby. A blue dot is an AI player. A green dot is a real person.",
+  ],
 ];
 
 export function openfrontAlternativePage(ctx: PageContext): string {

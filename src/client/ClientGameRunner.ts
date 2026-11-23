@@ -3,6 +3,7 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   GameType,
+  maxBulkAmount,
   PlayerType,
   Structures,
   UnitType,
@@ -31,6 +32,7 @@ import { reloadForUpdate, translateText } from "../client/Utils";
 import { showInGameAlert } from "./InGameModal";
 import {
   AutoUpgradeEvent,
+  BuildMaxWarshipsEvent,
   DoBoatAttackEvent,
   DoBreakAllianceEvent,
   DoGroundAttackEvent,
@@ -58,6 +60,7 @@ import {
   SendAllianceRequestIntentEvent,
   SendAttackIntentEvent,
   SendBoatAttackIntentEvent,
+  BuildUnitIntentEvent,
   SendBreakAllianceIntentEvent,
   SendHashEvent,
   SendSpawnIntentEvent,
@@ -854,6 +857,15 @@ async function createClientGame(
       `creating private game got difficulty: ${lobbyConfig.gameStartInfo.config.difficulty}`,
     );
 
+    if (import.meta.env.DEV) {
+      (window as unknown as Record<string, unknown>).__lw = {
+        eventBus,
+        gameView,
+        BuildUnitIntentEvent,
+        SendUpgradeStructureIntentEvent,
+      };
+    }
+
     return new ClientGameRunner(
       lobbyConfig,
       clientID,
@@ -1005,6 +1017,7 @@ export class ClientGameRunner {
       DoGroundAttackEvent,
       this.doGroundAttackUnderCursor.bind(this),
     );
+    this.eventBus.on(BuildMaxWarshipsEvent, this.buildMaxWarships.bind(this));
     this.eventBus.on(
       DoRetaliateAttackEvent,
       this.doRetaliateAttackMostRecent.bind(this),
@@ -1621,6 +1634,92 @@ export class ClientGameRunner {
       .catch((error) => {
         console.warn("Failed to check target actions:", error);
       });
+  }
+
+  // As many warships as the gold buys, in one intent. The engine prices each
+  // one as it spawns (warship prices escalate), and maxBulkAmount uses the
+  // same totals, so the whole batch is affordable.
+  private buildMaxWarships(e: BuildMaxWarshipsEvent): void {
+    const report = (key: string, params?: Record<string, number>) =>
+      e.onResult?.(translateText(key, params));
+    if (this.myPlayer === null) {
+      if (!this.clientID) return;
+      const me = this.gameView.playerByClientID(this.clientID);
+      if (me === null) return;
+      this.myPlayer = me;
+    }
+    const myPlayer = this.myPlayer;
+    if (!myPlayer.isAlive()) return;
+    const from = e.atCursor
+      ? this.getTileUnderCursor()
+      : this.tileAtScreen(window.innerWidth / 2, window.innerHeight / 2);
+    if (from === null) return;
+    const atPort = this.waterBesideNearestPort(myPlayer, from);
+    // Water under the cursor first. Water with no port of ours on it can't
+    // launch a warship, so fall back to the water beside our nearest port.
+    const targets = [
+      ...(this.gameView.isWater(from) ? [from] : []),
+      ...(atPort !== null && atPort !== from ? [atPort] : []),
+    ];
+    void this.buildMaxWarshipsAt(myPlayer, targets)
+      .then((amount) =>
+        amount === null
+          ? report("bulk_buy.no_port")
+          : amount === 0
+            ? report("bulk_buy.not_enough_gold")
+            : report("bulk_buy.building_warships", { amount }),
+      )
+      .catch((error) => {
+        console.warn("Failed to check warship actions:", error);
+      });
+  }
+
+  // Builds at the first target a warship can reach. The number sent, or null
+  // when no target can launch one.
+  private async buildMaxWarshipsAt(
+    myPlayer: PlayerView,
+    targets: TileRef[],
+  ): Promise<number | null> {
+    for (const target of targets) {
+      const actions = await myPlayer.actions(target, [UnitType.Warship]);
+      const bu = actions.buildableUnits.find(
+        (b) => b.type === UnitType.Warship,
+      );
+      if (bu === undefined || bu.canBuild === false) continue;
+      const amount = maxBulkAmount(bu, myPlayer.gold());
+      if (amount >= 1) {
+        this.eventBus.emit(
+          new BuildUnitIntentEvent(UnitType.Warship, target, undefined, amount),
+        );
+      }
+      return amount;
+    }
+    return null;
+  }
+
+  // Water beside the player's finished port nearest to `tile`.
+  private waterBesideNearestPort(
+    me: PlayerView,
+    tile: TileRef,
+  ): TileRef | null {
+    const port = findClosestBy(
+      me.units(UnitType.Port),
+      (p) => this.gameView.manhattanDist(p.tile(), tile),
+      (p) => p.isActive() && !p.isUnderConstruction(),
+    );
+    if (port === null) return null;
+    return (
+      this.gameView
+        .neighbors(port.tile())
+        .find((n) => this.gameView.isWater(n)) ?? null
+    );
+  }
+
+  private tileAtScreen(x: number, y: number): TileRef | null {
+    if (!this.isActive || this.gameView.inSpawnPhase()) return null;
+    const cell = this.renderer.transformHandler.screenToWorldCoordinates(x, y);
+    if (!this.gameView.isValidCoord(cell.x, cell.y)) return null;
+    return this.gameView.ref(cell.x, cell.y);
   }
 
   // The tile a player action event names (a panel button), or else the one

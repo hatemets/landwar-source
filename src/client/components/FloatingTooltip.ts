@@ -47,6 +47,11 @@ function follow(): void {
     return;
   }
   const a = anchor.getBoundingClientRect();
+  // A hidden anchor (its page closed, display: none) has no box.
+  if (a.width === 0 && a.height === 0) {
+    hideFloatingTooltip();
+    return;
+  }
   const t = tip.getBoundingClientRect();
   const above = a.top - GAP - t.height;
   const top = above >= MARGIN ? above : a.bottom + GAP;

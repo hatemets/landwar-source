@@ -12,7 +12,11 @@ import { GameConfigSchema } from "@openfront/engine-api/Schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ECONOMY_ROTATION,
+  FAVOURITE_ALL_MISSILES,
+  FAVOURITE_NO_MISSILES,
   MapPlaylist,
+  NUKE_WARS_EVERY,
+  NUKE_WARS_MAPS,
   PRIME_TIME_MAPS,
   SPECIAL_GOLD_MULTIPLIER,
 } from "../../src/server/MapPlaylist";
@@ -25,31 +29,77 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The ffa and team queues are mostly fast games (x5 or x10 gold, a 10M or
-// 30M start), and half of them have no missiles.
+// Eight in ten games have a gold multiplier, and the two favourite
+// economies (10M start, x5 gold, with or without missiles) come up most.
 describe("MapPlaylist economy rotation", () => {
-  it("is mostly fast, and often without missiles", () => {
-    const fast = ECONOMY_ROTATION.filter(
-      (p) =>
-        [5, 10].includes(p.goldMultiplier ?? 0) &&
-        [10_000_000, 30_000_000].includes(p.startingGold ?? 0),
+  it("gives eight in ten games a gold multiplier", () => {
+    const withMultiplier = ECONOMY_ROTATION.filter(
+      (p) => p.goldMultiplier !== undefined,
     );
-    const noMissiles = ECONOMY_ROTATION.filter((p) => p.noMissiles);
-    expect(fast.length / ECONOMY_ROTATION.length).toBeGreaterThan(0.5);
-    expect(noMissiles.length / ECONOMY_ROTATION.length).toBeGreaterThanOrEqual(
-      0.5,
-    );
+    expect(withMultiplier.length / ECONOMY_ROTATION.length).toBe(0.8);
   });
 
-  it("mostly plays real-world maps in the ffa queue", async () => {
+  it("plays the two favourite economies most, equally often", () => {
+    const count = (preset: object) =>
+      ECONOMY_ROTATION.filter((p) => p === preset).length;
+    const favourites = count(FAVOURITE_NO_MISSILES);
+    expect(favourites).toBe(count(FAVOURITE_ALL_MISSILES));
+    expect((2 * favourites) / ECONOMY_ROTATION.length).toBeGreaterThan(0.5);
+    expect(FAVOURITE_NO_MISSILES).toEqual({
+      startingGold: 10_000_000,
+      goldMultiplier: 5,
+      noMissiles: true,
+    });
+    expect(FAVOURITE_ALL_MISSILES).toEqual({
+      startingGold: 10_000_000,
+      goldMultiplier: 5,
+    });
+  });
+
+  it("plays big real-world maps, and one game in five is a nuke war", async () => {
     const playlist = new MapPlaylist();
     let realWorld = 0;
+    let nukeWars = 0;
     const n = 300;
     for (let i = 0; i < n; i++) {
       const { gameMap } = await playlist.gameConfig("ffa");
       if (PRIME_TIME_MAPS.includes(gameMap)) realWorld++;
+      if (NUKE_WARS_MAPS.includes(gameMap)) nukeWars++;
     }
-    expect(realWorld / n).toBeGreaterThan(0.5);
+    expect(nukeWars / n).toBe(1 / NUKE_WARS_EVERY);
+    expect(realWorld / n).toBeGreaterThan(0.6);
+  });
+
+  it("makes a nuke war two teams with every missile and the favourite economy", async () => {
+    const playlist = new MapPlaylist();
+    for (let i = 0; i < NUKE_WARS_EVERY - 1; i++) {
+      const config = await playlist.gameConfig("ffa");
+      expect(NUKE_WARS_MAPS).not.toContain(config.gameMap);
+    }
+    const war = await playlist.gameConfig("ffa");
+    expect(GameConfigSchema.safeParse(war).success).toBe(true);
+    expect(NUKE_WARS_MAPS).toContain(war.gameMap);
+    expect(war.gameMode).toBe(GameMode.Team);
+    expect(war.playerTeams).toBe(2);
+    // Lobby fillers play as nations, so nations must not be disabled.
+    expect(war.nations).toBe("default");
+    expect(war.maxPlayers! % 2).toBe(0);
+    expect(war.startingGold).toBe(FAVOURITE_ALL_MISSILES.startingGold);
+    expect(war.goldMultiplier).toBe(FAVOURITE_ALL_MISSILES.goldMultiplier);
+    expect(war.publicGameModifiers?.isNukesDisabled).toBeUndefined();
+    expect(war.disabledUnits).toEqual([UnitType.Reactor]);
+  });
+
+  it("keeps reactors off in nine special games in ten", async () => {
+    const playlist = new MapPlaylist();
+    let withReactors = 0;
+    const n = 400;
+    for (let i = 0; i < n; i++) {
+      const config = await playlist.gameConfig("special");
+      if (!config.disabledUnits?.includes(UnitType.Reactor)) withReactors++;
+    }
+    expect(withReactors).toBeGreaterThan(0);
+    expect(withReactors / n).toBeLessThan(0.2);
   });
 
   it("doubles the default gold rate in the gold multiplier modifier", () => {
@@ -58,8 +108,13 @@ describe("MapPlaylist economy rotation", () => {
 
   it("gives ffa lobbies each preset in turn", async () => {
     const playlist = new MapPlaylist();
-    for (const preset of ECONOMY_ROTATION) {
+    const configs = [];
+    while (configs.length < ECONOMY_ROTATION.length) {
       const config = await playlist.gameConfig("ffa");
+      if (!NUKE_WARS_MAPS.includes(config.gameMap)) configs.push(config);
+    }
+    for (const [i, preset] of ECONOMY_ROTATION.entries()) {
+      const config = configs[i]!;
       expect(GameConfigSchema.safeParse(config).success).toBe(true);
       expect(config.startingGold).toBe(preset.startingGold);
       expect(config.goldMultiplier).toBe(preset.goldMultiplier);

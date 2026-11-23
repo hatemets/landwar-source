@@ -105,6 +105,13 @@
     "upgrade_amount": "x{amount}",
     "warship_shift_hint": "Hold Shift and drag to select multiple warships at once"
   },
+  "bulk_buy": {
+    "building_warships": "Building {amount} warships",
+    "max_warships": "Max warships",
+    "max_warships_desc": "Spend all gold on warships. They leave the port nearest the middle of the screen.",
+    "no_port": "No finished port to launch from",
+    "not_enough_gold": "Not enough gold"
+  },
   "change_username_modal": {
     "title": "Change Username",
     "unavailable": "Username management isn't available on this account yet."
@@ -1383,25 +1390,34 @@
   },
   "public_game_modifier": {
     "compact_map": "Compact Map",
+    "compact_map_desc": "A smaller copy of the map, for a faster game.",
     "crowded": "Crowded",
     "disable_alliances": "Alliances Disabled",
+    "disable_alliances_desc": "Players cannot make alliances.",
     "disable_alliances_label": "Alliances",
     "doomsday_clock": "Doomsday Clock",
     "doomsday_clock_with_speed": "Doomsday Clock: {speed}",
     "gold_multiplier": "x{amount} Gold Multiplier",
+    "gold_multiplier_desc": "All gold income is multiplied by {amount}. The standard is x3.",
     "hard_nations": "Hard Nations",
     "nukes_disabled": "Nukes Disabled",
+    "nukes_disabled_desc": "No missile silos, atom bombs, hydrogen bombs, MIRVs or SAM launchers.",
     "nukes_disabled_label": "Nukes",
     "peace_time": "4min Peace",
     "peace_time_label": "PVP Immunity",
     "ports_disabled": "Ports Disabled",
+    "ports_disabled_desc": "Players cannot build ports, so there are no warships or trade ships.",
     "ports_disabled_label": "Ports",
     "random_spawn": "Random Spawn",
+    "random_spawn_desc": "Each player starts at a random place on the map.",
     "sams_disabled": "SAMs Disabled",
+    "sams_disabled_desc": "Players cannot build SAM launchers to stop nukes.",
     "sams_disabled_label": "SAMs",
     "starting_gold": "{amount}M Starting Gold",
+    "starting_gold_desc": "Every player starts with {amount}M gold. The standard is 1M.",
     "starting_gold_label": "Starting Gold",
-    "water_nukes": "Water Nukes"
+    "water_nukes": "Water Nukes",
+    "water_nukes_desc": "Nukes turn the land they hit into water."
   },
   "public_lobby": {
     "connecting": "Connecting to lobby...",
@@ -1617,6 +1633,8 @@
     "build_factory_desc": "Build a Factory under your cursor.",
     "build_hydrogen_bomb": "Build Hydrogen Bomb",
     "build_hydrogen_bomb_desc": "Build a Hydrogen Bomb under your cursor.",
+    "build_max_warships": "Build Max Warships",
+    "build_max_warships_desc": "Spend all gold on warships that patrol the water under your cursor. Over land, they leave your nearest port.",
     "build_menu_modifier": "Build Menu Modifier",
     "build_menu_modifier_desc": "Hold this key while clicking to open the build menu.",
     "build_mirv": "Build MIRV",

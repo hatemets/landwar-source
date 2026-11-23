@@ -189,6 +189,17 @@ export class DoBoatAttackEvent implements GameEvent {
 
 export class DoGroundAttackEvent implements GameEvent {}
 
+// Build as many warships as the player's gold buys, in one intent. From the
+// keybind they patrol the water under the cursor; from the bulk buy panel
+// (atCursor false) they leave the port nearest the middle of the screen.
+// `onResult` gets a short line on what happened, for the panel to show.
+export class BuildMaxWarshipsEvent implements GameEvent {
+  constructor(
+    public readonly atCursor: boolean = true,
+    public readonly onResult?: (message: string) => void,
+  ) {}
+}
+
 export class DoRetaliateAttackEvent implements GameEvent {}
 
 export class DoRequestAllianceEvent implements GameEvent {
@@ -436,6 +447,11 @@ export class InputHandler {
     this.addKeybindAndEvent(this.keybinds.groundAttack, () => {
       this.eventBus.emit(new DoGroundAttackEvent());
     });
+    this.addKeybindAndEvent(
+      this.keybinds.buildMaxWarships,
+      () => this.eventBus.emit(new BuildMaxWarshipsEvent()),
+      () => this.canUseBuildKeybinds(),
+    );
     this.addKeybindAndEvent(this.keybinds.retaliateAttack, () => {
       this.eventBus.emit(new DoRetaliateAttackEvent());
     });

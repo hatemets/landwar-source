@@ -92,7 +92,12 @@ async function currentJoinToken(): Promise<JoinToken | null> {
 // player to `returnPath`, by default the page they came from.
 function providerLogin(provider: "google" | "discord", returnPath?: string) {
   const back = returnPath ?? window.location.pathname + window.location.search;
-  window.location.href = `/api/auth/${provider}?return=${encodeURIComponent(back)}`;
+  const url = `/api/auth/${provider}?return=${encodeURIComponent(back)}`;
+  if (window.self !== window.top) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } else {
+    window.location.href = url;
+  }
 }
 
 export function googleLogin(returnPath?: string): void {

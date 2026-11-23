@@ -932,6 +932,16 @@ export class UserSettingModal extends BaseModal {
       ></setting-keybind>
 
       <setting-keybind
+        action="buildMaxWarships"
+        label=${translateText("user_setting.build_max_warships")}
+        description=${translateText("user_setting.build_max_warships_desc")}
+        defaultKey=${this.defaultKeybinds.buildMaxWarships}
+        .value=${this.getKeyValue("buildMaxWarships")}
+        .display=${this.getKeyChar("buildMaxWarships")}
+        @change=${this.handleKeybindChange}
+      ></setting-keybind>
+
+      <setting-keybind
         action="buildAtomBomb"
         label=${translateText("user_setting.build_atom_bomb")}
         description=${translateText("user_setting.build_atom_bomb_desc")}

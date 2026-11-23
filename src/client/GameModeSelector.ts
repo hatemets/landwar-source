@@ -586,6 +586,14 @@ export class GameModeSelector extends LitElement {
             true,
             "images/menu/Ranked1v1Icon.png",
           )}
+          ${this.renderSmallActionCard(
+            translateText("main.leaderboard"),
+            this.openLeaderboard,
+            SECONDARY_ACTION,
+            undefined,
+            false,
+            "images/menu/LeaderboardIcon.png",
+          )}
           ${this.backendOutage
             ? html`<p class="menu-action-note" role="status">
                 ${translateText("landwar_ui.multiplayer_unavailable")}
@@ -668,6 +676,10 @@ export class GameModeSelector extends LitElement {
     document.dispatchEvent(
       new CustomEvent("open-matchmaking", { detail: { mode: "1v1" } }),
     );
+  };
+
+  private openLeaderboard = () => {
+    window.showPage?.("page-leaderboard");
   };
 
   private openDetailedView = () => {

@@ -40,7 +40,7 @@ import { GameManager } from "./GameManager";
 import { registerGamePreviewRoute } from "./GamePreviewRoute";
 import type { GameServer } from "./GameServer";
 import { verifyClientToken } from "./jwt";
-import { canCreateLobby, canJoinLobby, canListLobby } from "./LobbyRules";
+import { canCreateLobby, canListLobby } from "./LobbyRules";
 import { logger } from "./Logger";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
 import { resolveJoinCosmetics } from "./shop/joinCosmetics";
@@ -540,21 +540,6 @@ export async function startWorker() {
 
         // Clan tags and cosmetics came from the closed catalog. Kleopolis does
         // not honour them yet, so the client gets none.
-        // A guest may join only a public lobby. A private lobby needs an account.
-        if (!isAccount) {
-          const target = gm.game(clientMsg.gameID);
-          if (
-            target !== null &&
-            !canJoinLobby("guest", { isPublic: target.isPublic() })
-          ) {
-            log.warn("Unauthorized: guest attempted to join a private lobby", {
-              gameID: clientMsg.gameID,
-            });
-            ws.close(CloseCode.Unauthorized, CloseReason.LoginRequired);
-            return;
-          }
-        }
-
         // What the player wears must be owned. A country flag is free.
         const wearing = await resolveJoinCosmetics(
           clientMsg.cosmetics,

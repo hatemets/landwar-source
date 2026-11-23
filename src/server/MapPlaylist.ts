@@ -96,23 +96,48 @@ const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
 // The share of special games that are free for all, not teams.
 const SPECIAL_FFA_CHANCE = 0.8;
 
-// The ffa and team queues step through these economies in turn. Most games
-// are fast: x5 or x10 gold with a 10M or 30M start. The rest keep the
-// engine's defaults (x3 gold, 1M start) or start with 5M. Half have no
-// missiles.
+// The ffa, team and open-lobby queues step through these economies in
+// turn. Eight in ten games have a gold multiplier. The two favourites, a 10M
+// start with x5 gold either without missiles or with every missile, come up
+// most. The other two keep the engine's x3 gold.
 interface EconomyPreset {
   startingGold?: number;
   goldMultiplier?: number;
   noMissiles?: boolean;
 }
+export const FAVOURITE_NO_MISSILES: EconomyPreset = {
+  startingGold: 10_000_000,
+  goldMultiplier: 5,
+  noMissiles: true,
+};
+export const FAVOURITE_ALL_MISSILES: EconomyPreset = {
+  startingGold: 10_000_000,
+  goldMultiplier: 5,
+};
 export const ECONOMY_ROTATION: readonly EconomyPreset[] = [
-  { startingGold: 10_000_000, goldMultiplier: 5, noMissiles: true },
-  { startingGold: 5_000_000 },
+  FAVOURITE_NO_MISSILES,
+  FAVOURITE_ALL_MISSILES,
+  FAVOURITE_NO_MISSILES,
+  FAVOURITE_ALL_MISSILES,
   { startingGold: 30_000_000, goldMultiplier: 10 },
-  { noMissiles: true },
+  FAVOURITE_NO_MISSILES,
+  FAVOURITE_ALL_MISSILES,
+  {},
   { startingGold: 10_000_000, goldMultiplier: 10, noMissiles: true },
-  { startingGold: 30_000_000, goldMultiplier: 5 },
+  { startingGold: 5_000_000 },
 ];
+
+// One game in NUKE_WARS_EVERY in the ffa queue and the open lobbies is a
+// nuke war: two teams on a map split by water, every missile on. The rest
+// play ordinary maps.
+export const NUKE_WARS_EVERY = 5;
+export const NUKE_WARS_MAPS: readonly GameMapType[] = [
+  GameMapType.BaikalNukeWars,
+];
+
+// The share of special games that keep reactors. Every other public game
+// turns them off (OFF_BY_DEFAULT_UNITS).
+const SPECIAL_REACTOR_CHANCE = 0.1;
 
 // The "goldMultiplier" modifier doubles the default gold rate.
 export const SPECIAL_GOLD_MULTIPLIER = 2 * DEFAULT_GOLD_MULTIPLIER;
@@ -189,27 +214,12 @@ export const GOLD_RUSH_ECONOMIES: readonly {
   { startingGold: 30_000_000, goldMultiplier: 5 },
   { startingGold: 10_000_000, goldMultiplier: 10 },
 ];
-// Server-run lobbies in the Join Lobby list (MIN_OPEN_LOBBIES): free for all
-// on a real-world map, x5 or x10 gold and a start of 5M or more. Half have
-// no missiles.
-export const OPEN_LOBBY_ECONOMIES: readonly {
-  startingGold: number;
-  goldMultiplier: number;
-  noMissiles?: boolean;
-}[] = [
-  { startingGold: 5_000_000, goldMultiplier: 5, noMissiles: true },
-  { startingGold: 10_000_000, goldMultiplier: 10 },
-  { startingGold: 10_000_000, goldMultiplier: 5, noMissiles: true },
-  { startingGold: 25_000_000, goldMultiplier: 5 },
-  { startingGold: 5_000_000, goldMultiplier: 10, noMissiles: true },
-  { startingGold: 25_000_000, goldMultiplier: 10 },
-];
 // Scheduled and open lobbies are small, so a game fills fast and every
 // player counts. A small map's own cap can make a lobby smaller still.
 export const LOBBY_SIZES: readonly number[] = [10, 12, 15, 16, 20];
 // The share of ffa, team and special games played on a real-world map
 // (PRIME_TIME_MAPS). By ticket weight alone it would be about a fifth.
-export const REAL_WORLD_MAP_SHARE = 0.65;
+export const REAL_WORLD_MAP_SHARE = 0.9;
 export const GOLD_RUSH_NATION_DIFFICULTIES: readonly Difficulty[] = [
   Difficulty.Medium,
   Difficulty.Hard,
@@ -255,11 +265,12 @@ export class MapPlaylist {
   // and a nation difficulty roll.
   private goldRushScheduled = 0;
 
-  // Open lobbies handed out so far: the position in OPEN_LOBBY_ECONOMIES.
-  private openLobbiesScheduled = 0;
-
   // Position of each queue in ECONOMY_ROTATION.
-  private economyScheduled = { ffa: 0, team: 0 };
+  private economyScheduled = { ffa: 0, team: 0, open: 0 };
+
+  // Games handed out so far in the queues that play nuke wars.
+  private nukeWarsSlots = { ffa: 0, open: 0 };
+  private nukeWarsScheduled = 0;
 
   // Rotation weight overrides from the API (see MapWeights.ts), spread over
   // each map's info.json frequencies when a playlist is built.
@@ -284,6 +295,10 @@ export class MapPlaylist {
     }
     if (type === "goldrush") {
       return this.getGoldRushConfig();
+    }
+
+    if (type === "ffa" && this.isNukeWarsTurn("ffa")) {
+      return this.nukeWarsConfig();
     }
 
     const mode = type === "ffa" ? GameMode.FFA : GameMode.Team;
@@ -412,6 +427,9 @@ export class MapPlaylist {
    * it like in the scheduled lobbies.
    */
   public async openLobbyConfig(): Promise<GameConfig> {
+    if (this.isNukeWarsTurn("open")) {
+      return this.nukeWarsConfig();
+    }
     const playlist = this.playlists.open;
     if (playlist.length === 0) {
       playlist.push(
@@ -420,9 +438,7 @@ export class MapPlaylist {
     }
     const map = playlist.shift()!;
     const { startingGold, goldMultiplier, noMissiles } =
-      OPEN_LOBBY_ECONOMIES[
-        this.openLobbiesScheduled++ % OPEN_LOBBY_ECONOMIES.length
-      ]!;
+      ECONOMY_ROTATION[this.economyScheduled.open++ % ECONOMY_ROTATION.length]!;
     return {
       donateGold: false,
       donateTroops: false,
@@ -457,6 +473,58 @@ export class MapPlaylist {
       disableClanTags: true,
       anonymizeNames: true,
       overtime: { enabled: true },
+    } satisfies GameConfig;
+  }
+
+  // Whether the next game of this queue is a nuke war (NUKE_WARS_EVERY).
+  private isNukeWarsTurn(queue: "ffa" | "open"): boolean {
+    return (
+      this.nukeWarsSlots[queue]++ % NUKE_WARS_EVERY === NUKE_WARS_EVERY - 1
+    );
+  }
+
+  /**
+   * A nuke war: two teams on a map split by water, with the favourite
+   * economy and every missile on. The teams can reach each other almost only
+   * by nukes, so reactors stay off as in every other public game.
+   */
+  private async nukeWarsConfig(): Promise<GameConfig> {
+    const map =
+      NUKE_WARS_MAPS[this.nukeWarsScheduled++ % NUKE_WARS_MAPS.length]!;
+    const { startingGold, goldMultiplier } = FAVOURITE_ALL_MISSILES;
+    const playerTeams = 2;
+    const maxPlayers = this.adjustForTeams(
+      await this.lobbyMaxPlayers(map),
+      playerTeams,
+    );
+    return {
+      donateGold: true,
+      donateTroops: true,
+      gameMap: map,
+      maxPlayers,
+      gameType: GameType.Public,
+      gameMapSize: GameMapSize.Normal,
+      publicGameModifiers: { startingGold, goldMultiplier },
+      startingGold,
+      goldMultiplier,
+      difficulty: Difficulty.Medium,
+      infiniteGold: false,
+      infiniteTroops: false,
+      maxTimerValue: undefined,
+      instantBuild: false,
+      randomSpawn: false,
+      // The map has no nations of its own. "default" still lets the engine
+      // run the lobby fillers, which play as nations; "disabled" would leave
+      // them idle.
+      nations: "default",
+      gameMode: GameMode.Team,
+      playerTeams,
+      bots: 400,
+      spawnImmunityDuration: this.getSpawnImmunityDuration(
+        playerTeams,
+        startingGold,
+      ),
+      disabledUnits: [...OFF_BY_DEFAULT_UNITS],
     } satisfies GameConfig;
   }
 
@@ -701,9 +769,10 @@ export class MapPlaylist {
         ? "disabled"
         : "default";
 
-    // Build disabledUnits from modifiers. Special games are the one public
-    // queue that keeps OFF_BY_DEFAULT_UNITS on.
-    const disabledUnits: UnitType[] = [];
+    // Build disabledUnits from modifiers. A few special games are the only
+    // public games that keep OFF_BY_DEFAULT_UNITS (reactors) on.
+    const disabledUnits: UnitType[] =
+      Math.random() < SPECIAL_REACTOR_CHANCE ? [] : [...OFF_BY_DEFAULT_UNITS];
     if (isNukesDisabled) {
       disabledUnits.push(...MISSILE_UNITS);
     }
