@@ -13,6 +13,7 @@ import { GameID } from "@openfront/engine-api/Schemas";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   VersionedSchema,
+  zFinite,
   zNum,
   zPlayerRef,
   zRandom,
@@ -33,13 +34,15 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { NationAllianceBehavior } from "./nation/NationAllianceBehavior";
+import { NationAttackBehavior } from "./nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "./nation/NationEmojiBehavior";
 import { NationMIRVBehavior } from "./nation/NationMIRVBehavior";
 import { NationNukeBehavior } from "./nation/NationNukeBehavior";
 import { NationStructureBehavior } from "./nation/NationStructureBehavior";
 import { NationWarshipBehavior } from "./nation/NationWarshipBehavior";
+import { tutorialCollapse } from "./nation/TutorialCollapse";
+import { tutorialSilo, tutorialWarship } from "./nation/TutorialSilo";
 import { SpawnExecution } from "./SpawnExecution";
-import { AiAttackBehavior } from "./utils/AiAttackBehavior";
 
 export class NationExecution implements Execution {
   private active = true;
@@ -48,7 +51,7 @@ export class NationExecution implements Execution {
   private spawnExecAdded = false;
   private emojiBehavior!: NationEmojiBehavior;
   private mirvBehavior!: NationMIRVBehavior;
-  private attackBehavior!: AiAttackBehavior;
+  private attackBehavior!: NationAttackBehavior;
   private allianceBehavior!: NationAllianceBehavior;
   private warshipBehavior!: NationWarshipBehavior;
   private nukeBehavior!: NationNukeBehavior;
@@ -74,6 +77,28 @@ export class NationExecution implements Execution {
     this.triggerRatio = this.random.nextInt(50, 60) / 100;
     this.reserveRatio = this.random.nextInt(30, 40) / 100;
     this.expandRatio = this.random.nextInt(10, 20) / 100;
+  }
+
+  playerID(): string {
+    return this.nation.playerInfo.id;
+  }
+
+  isInitialized(): boolean {
+    return this.mg !== undefined;
+  }
+
+  refreshDifficulty(): void {
+    if (!this.mg) return;
+    this.attackRate = this.getAttackRate();
+    this.attackTick = this.random.nextInt(0, this.attackRate);
+  }
+
+  currentAttackRate(): number {
+    return this.attackRate;
+  }
+
+  currentAttackTick(): number {
+    return this.attackTick;
   }
 
   init(mg: Game) {
@@ -111,6 +136,7 @@ export class NationExecution implements Execution {
       this.player !== null &&
       this.player.isAlive() &&
       this.mg.config().gameConfig().difficulty !== Difficulty.Easy &&
+      !this.mg.config().gameConfig().tutorial &&
       this.player.unitsConstructed(UnitType.Port) &&
       !this.mg.config().isUnitDisabled(UnitType.Warship)
     ) {
@@ -195,7 +221,22 @@ export class NationExecution implements Execution {
       return;
     }
 
+    // The tutorial's nations only grow into free land, and the one on the
+    // player's island nukes them from its silo (TutorialSilo): no attacks,
+    // boats, alliances or other structures. Each falls once the player has
+    // taken most of it (TutorialCollapse).
+    if (this.mg.config().gameConfig().tutorial) {
+      tutorialCollapse(this.mg, this.player);
+      if (!this.player.isAlive()) return;
+      const attackTick = ticks % this.attackRate === this.attackTick;
+      if (attackTick) this.attackBehavior.expandIntoFreeLand();
+      tutorialSilo(this.mg, this.player, attackTick);
+      tutorialWarship(this.mg, this.player, ticks);
+      return;
+    }
+
     this.attackBehavior.followUpLandings();
+    this.attackBehavior.strikeIdleSpawn();
     this.nukeBehavior.followUpStrikes();
 
     if (ticks % this.attackRate !== this.attackTick) {
@@ -237,6 +278,11 @@ export class NationExecution implements Execution {
       this.mg,
       this.player,
     );
+    this.structureBehavior = new NationStructureBehavior(
+      this.random,
+      this.mg,
+      this.player,
+    );
     this.mirvBehavior = new NationMIRVBehavior(
       this.random,
       this.mg,
@@ -254,8 +300,9 @@ export class NationExecution implements Execution {
       this.mg,
       this.player,
       this.emojiBehavior,
+      this.structureBehavior,
     );
-    this.attackBehavior = new AiAttackBehavior(
+    this.attackBehavior = new NationAttackBehavior(
       this.random,
       this.mg,
       this.player,
@@ -272,11 +319,7 @@ export class NationExecution implements Execution {
       this.player,
       this.attackBehavior,
       this.emojiBehavior,
-    );
-    this.structureBehavior = new NationStructureBehavior(
-      this.random,
-      this.mg,
-      this.player,
+      this.structureBehavior,
     );
     this.behaviorsInitialized = true;
   }
@@ -458,13 +501,13 @@ export class NationExecution implements Execution {
     const mirv = shell(NationMIRVBehavior);
     const alliance = shell(NationAllianceBehavior);
     const warship = shell(NationWarshipBehavior);
-    const attack = shell(AiAttackBehavior);
+    const attack = shell(NationAttackBehavior);
     const nuke = shell(NationNukeBehavior);
     const structure = shell(NationStructureBehavior);
     emoji.restoreSnapshot(b.emoji, r, random, player);
     mirv.restoreSnapshot(b.mirv, r, random, player, emoji);
     alliance.restoreSnapshot(b.alliance, r, random, player, emoji);
-    warship.restoreSnapshot(b.warship, r, random, player, emoji);
+    warship.restoreSnapshot(b.warship, r, random, player, emoji, structure);
     attack.restoreSnapshot(
       b.attack,
       r,
@@ -474,7 +517,7 @@ export class NationExecution implements Execution {
       emoji,
       warship,
     );
-    nuke.restoreSnapshot(b.nuke, r, random, player, attack, emoji);
+    nuke.restoreSnapshot(b.nuke, r, random, player, attack, emoji, structure);
     structure.restoreSnapshot(b.structure, r, random, player);
     this.emojiBehavior = emoji;
     this.mirvBehavior = mirv;
@@ -498,9 +541,9 @@ const NationStateSchema = z.object({
   player: zPlayerRef().nullable(),
   attackRate: zNum().nullable(),
   attackTick: zNum().nullable(),
-  triggerRatio: zNum(),
-  reserveRatio: zNum(),
-  expandRatio: zNum(),
+  triggerRatio: zFinite(),
+  reserveRatio: zFinite(),
+  expandRatio: zFinite(),
   embargoMalusApplied: z.array(z.string()),
   spawnExecAdded: z.boolean(),
   behaviors: z

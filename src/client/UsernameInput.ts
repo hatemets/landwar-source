@@ -122,18 +122,20 @@ export class UsernameInput extends LitElement {
       <div class="menu-player-identity__layout">
         <div class="menu-player-identity__value">${this.renderNameInput()}</div>
       </div>
-      ${this.validationError
-        ? html`<div
-            class="absolute top-full left-0 z-50 w-full mt-2 flex flex-col gap-1"
-          >
-            <div
-              id="username-validation-error"
-              class="w-full py-2 text-sm font-medium text-red-200"
+      ${
+        this.validationError
+          ? html`<div
+              class="absolute top-full left-0 z-50 w-full mt-2 flex flex-col gap-1"
             >
-              ${this.validationError}
-            </div>
-          </div>`
-        : null}
+              <div
+                id="username-validation-error"
+                class="w-full py-2 text-sm font-medium text-red-200"
+              >
+                ${this.validationError}
+              </div>
+            </div>`
+          : null
+      }
     `;
   }
 

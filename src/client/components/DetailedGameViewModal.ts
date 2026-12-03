@@ -5,14 +5,19 @@ import {
   PublicGames,
   QUEUED_LOBBIES_PER_TYPE,
 } from "@openfront/shared/WireSchemas";
-import { html, nothing, TemplateResult } from "lit";
+import { html, nothing, type PropertyValues, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { JoinLobbyModal } from "../JoinLobbyModal";
 import { whenModalLoaded } from "../LazyModals";
 import { PublicLobbySocket } from "../LobbySocket";
 import { JoinLobbyEvent } from "../Main";
+import {
+  publishedScenarioName,
+  scenarioThumbnailUrl,
+} from "../scenario/ScenarioName";
 import { UsernameInput } from "../UsernameInput";
+import { UserSettings } from "../UserSettings";
 import {
   calculateServerTimeOffset,
   getGameModeLabel,
@@ -28,6 +33,7 @@ import {
   filterAndSortLobbies,
   flattenLobbies,
   hasFilterProfile,
+  loadDefaultFilterProfile,
   loadFilterProfiles,
   LOBBY_MODES,
   LOBBY_SOURCES,
@@ -36,6 +42,7 @@ import {
   LobbySourceFilter,
   NAMED_TEAM_CONFIGS,
   NUMERIC_TEAM_CONFIGS,
+  saveDefaultFilterProfile,
   saveFilterProfile,
 } from "./DetailedGameViewFilters";
 import { lobbyCard, mapAspectRatios } from "./LobbyCard";
@@ -112,6 +119,7 @@ export class DetailedGameViewModal extends BaseModal {
   @state() private showFilters = false;
   @state() private profiles: Record<string, LobbyFilters> = {};
   @state() private selectedProfile = "";
+  @state() private defaultProfile = "";
   @state() private profileName = "";
   // No backend-reachability state, deliberately. Every lobby this browser
   // shows arrived over a live game-server socket, and by the reachability
@@ -151,8 +159,26 @@ export class DetailedGameViewModal extends BaseModal {
     };
   }
 
-  protected override onOpen(): void {
+  // The account whose default profile is currently applied. Profiles belong to
+  // the logged-in account, so a different account starts from its own default,
+  // while reopening the menu as the same account keeps the filters as they
+  // are. undefined until the first load.
+  private appliedForAccount: string | null | undefined = undefined;
+
+  private loadAccountProfiles(): void {
     this.profiles = loadFilterProfiles();
+    this.defaultProfile = loadDefaultFilterProfile(this.profiles);
+    const account = UserSettings.currentPlayerId();
+    if (this.appliedForAccount === account) return;
+    this.appliedForAccount = account;
+    this.filters = { ...DEFAULT_FILTERS };
+    this.selectedProfile = "";
+    this.profileName = "";
+    this.applyProfile(this.defaultProfile);
+  }
+
+  protected override onOpen(): void {
+    this.loadAccountProfiles();
     void this.lobbySocket.start();
     // Countdowns are derived from server timestamps, so a plain repaint keeps
     // them ticking between socket updates.
@@ -189,8 +215,8 @@ export class DetailedGameViewModal extends BaseModal {
     return Array.from(this.querySelectorAll<HTMLElement>("[data-lobby-slot]"));
   }
 
-  protected override willUpdate(): void {
-    super.willUpdate();
+  protected override willUpdate(changed: PropertyValues): void {
+    super.willUpdate(changed);
     this.slotTops = new Map(
       this.slotElements().map((el) => [
         el.dataset.lobbySlot ?? "",
@@ -231,9 +257,11 @@ export class DetailedGameViewModal extends BaseModal {
         <o-button
           variant=${this.showFilters ? "primary" : "secondary"}
           size="sm"
-          title=${count > 0
-            ? translateText("detailed_view.filters_with_count", { count })
-            : translateText("detailed_view.filters")}
+          title=${
+            count > 0
+              ? translateText("detailed_view.filters_with_count", { count })
+              : translateText("detailed_view.filters")
+          }
           @click=${() => (this.showFilters = !this.showFilters)}
         ></o-button>
       </div>`,
@@ -261,52 +289,57 @@ export class DetailedGameViewModal extends BaseModal {
         class="lobby-experience lobby-browser custom-scrollbar p-4 lg:p-6 flex flex-col gap-4"
       >
         ${this.showFilters ? this.renderFilterPanel() : nothing}
-        ${shown.length === 0
-          ? html`<div class="lobby-empty-state lobby-browser__empty">
-              <img
-                class="lobby-empty-state__art"
-                src=${assetUrl("images/illustrations/Camp.webp")}
-                alt=""
-                aria-hidden="true"
-                draggable="false"
-              />
-              <p class="lobby-empty-state__message">
-                ${translateText(emptyMessageKey)}
-              </p>
-            </div>`
-          : tab === ALL_TAB
-            ? html`
-                <!-- The day's prime-time match, only while its lobby is open. -->
-                ${ofType(all, "primetime").length > 0
-                  ? this.renderPane(
-                      translateText("detailed_view.pane_primetime"),
-                      ofType(shown, "primetime"),
-                      ofType(all, "primetime").length,
-                    )
-                  : nothing}
-                <!-- One pane per scheduled bucket, cards stacked within it. -->
-                <div
-                  class="grid grid-cols-1 gap-6 items-start ${SCHEDULED_PANES.length >
-                  1
-                    ? "sm:grid-cols-2 xl:grid-cols-4"
-                    : ""}"
-                >
-                  ${SCHEDULED_PANES.map((type) =>
-                    this.renderPane(
-                      translateText(`detailed_view.pane_${type}`),
-                      ofType(shown, type),
-                      ofType(all, type).length,
-                      paneSlots(type),
-                    ),
-                  )}
-                </div>
-                ${this.renderHostedPane(ofType(shown, "hosted"))}
-              `
-            : this.renderTypeTab(
-                ofType(shown, tab),
-                ofType(all, tab).length,
-                paneSlots(tab),
-              )}
+        ${
+          shown.length === 0
+            ? html`<div class="lobby-empty-state lobby-browser__empty">
+                <img
+                  class="lobby-empty-state__art"
+                  src=${assetUrl("images/illustrations/Camp.webp")}
+                  alt=""
+                  aria-hidden="true"
+                  draggable="false"
+                />
+                <p class="lobby-empty-state__message">
+                  ${translateText(emptyMessageKey)}
+                </p>
+              </div>`
+            : tab === ALL_TAB
+              ? html`
+                  <!-- The day's prime-time match, only while its lobby is open. -->
+                  ${
+                    ofType(all, "primetime").length > 0
+                      ? this.renderPane(
+                          translateText("detailed_view.pane_primetime"),
+                          ofType(shown, "primetime"),
+                          ofType(all, "primetime").length,
+                        )
+                      : nothing
+                  }
+                  <!-- One pane per scheduled bucket, cards stacked within it. -->
+                  <div
+                    class="grid grid-cols-1 gap-6 items-start ${
+                      SCHEDULED_PANES.length > 1
+                        ? "sm:grid-cols-2 xl:grid-cols-4"
+                        : ""
+                    }"
+                  >
+                    ${SCHEDULED_PANES.map((type) =>
+                      this.renderPane(
+                        translateText(`detailed_view.pane_${type}`),
+                        ofType(shown, type),
+                        ofType(all, type).length,
+                        paneSlots(type),
+                      ),
+                    )}
+                  </div>
+                  ${this.renderHostedPane(ofType(shown, "hosted"))}
+                `
+              : this.renderTypeTab(
+                  ofType(shown, tab),
+                  ofType(all, tab).length,
+                  paneSlots(tab),
+                )
+        }
       </div>
     `;
   }
@@ -360,11 +393,13 @@ export class DetailedGameViewModal extends BaseModal {
           ${this.paneHeading(name, lobbies.length)}
         </h3>
         <div class="lw-lobby-rows">
-          ${lobbies.length === 0 && placeholders === 0
-            ? html`<p class="px-4 py-6 text-xs text-[var(--field-muted)]">
-                ${translateText("detailed_view.pane_empty")}
-              </p>`
-            : nothing}
+          ${
+            lobbies.length === 0 && placeholders === 0
+              ? html`<p class="px-4 py-6 text-xs text-[var(--field-muted)]">
+                  ${translateText("detailed_view.pane_empty")}
+                </p>`
+              : nothing
+          }
           ${this.renderSlots(lobbies, placeholders)}
         </div>
       </section>
@@ -437,6 +472,16 @@ export class DetailedGameViewModal extends BaseModal {
       timeDisplayUppercase: startAt === undefined,
       heightClass: "h-full",
       onClick: () => this.join(lobby),
+      scenario: lobby.scenario && {
+        name:
+          publishedScenarioName(lobby.scenario.id, () =>
+            this.requestUpdate(),
+          ) ?? translateText("scenario_picker.lobby_label"),
+        thumbnailUrl: scenarioThumbnailUrl(
+          lobby.scenario.id,
+          lobby.scenario.version,
+        ),
+      },
     });
   }
 
@@ -659,13 +704,29 @@ export class DetailedGameViewModal extends BaseModal {
           <button
             @click=${() => this.deleteProfile()}
             ?disabled=${this.selectedProfile === ""}
-            class="${BUTTON_CLASS} ${this.selectedProfile === ""
-              ? "opacity-40 cursor-not-allowed"
-              : ""}"
+            class="${BUTTON_CLASS} ${
+              this.selectedProfile === "" ? "opacity-40 cursor-not-allowed" : ""
+            }"
           >
             ${translateText("detailed_view.delete_profile")}
           </button>
         </div>
+        <span class="${SECTION_LABEL} mt-3"
+          >${translateText("detailed_view.default_profile")}</span
+        >
+        ${styledSelect({
+          options: [
+            {
+              value: "",
+              label: translateText("detailed_view.no_default_profile"),
+            },
+            ...names.map((name) => ({ value: name, label: name })),
+          ],
+          value: this.defaultProfile,
+          onChange: (value) => this.setDefaultProfile(value),
+          ariaLabel: translateText("detailed_view.default_profile"),
+          className: "w-full sm:w-1/2",
+        })}
       </div>
     `;
   }
@@ -744,6 +805,12 @@ export class DetailedGameViewModal extends BaseModal {
     if (this.selectedProfile === "") return;
     this.profiles = deleteFilterProfile(this.selectedProfile);
     this.selectedProfile = "";
+    this.defaultProfile = loadDefaultFilterProfile(this.profiles);
+  }
+
+  private setDefaultProfile(name: string) {
+    saveDefaultFilterProfile(name);
+    this.defaultProfile = loadDefaultFilterProfile(this.profiles);
   }
 
   // Silent backstop, mirroring the homepage buttons: an invalid username can't
@@ -779,6 +846,7 @@ export class DetailedGameViewModal extends BaseModal {
         } as JoinLobbyEvent,
         bubbles: true,
         composed: true,
+        cancelable: true,
       }),
     );
   }

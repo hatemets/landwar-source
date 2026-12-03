@@ -2,9 +2,9 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   MessageType,
   TerraNullius,
-  TrajectoryTile,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { listNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
@@ -33,12 +33,13 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { applyBlast, blastTiles } from "./NukeBlast";
+import { nukeFlightTicks } from "./NukeSalvo";
 
 export class NukeExecution implements Execution {
   private active = true;
   private mg: Game;
   private nuke: Unit | null = null;
-  private tilesToDestroyCache: Set<TileRef> | undefined;
+  private tilesToDestroyCache: ReadonlyTileSet | undefined;
   private pathFinder: ParabolaUniversalPathFinder;
 
   constructor(
@@ -49,6 +50,9 @@ export class NukeExecution implements Execution {
     private speed: number = -1,
     private waitTicks = 0,
     private rocketDirectionUp: boolean = true,
+    // The silo a salvo plan (NukeSalvo.ts) picked for this nuke. Used if it
+    // can still launch on the first tick; otherwise the nearest ready silo.
+    private silo: Unit | null = null,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -66,7 +70,7 @@ export class NukeExecution implements Execution {
     return this.mg.owner(this.dst);
   }
 
-  private tilesToDestroy(): Set<TileRef> {
+  private tilesToDestroy(): ReadonlyTileSet {
     if (this.tilesToDestroyCache !== undefined) {
       return this.tilesToDestroyCache;
     }
@@ -101,7 +105,7 @@ export class NukeExecution implements Execution {
       game: this.mg,
       targetTile: this.dst,
       magnitude,
-      threshold: this.mg.config().nukeAllianceBreakThreshold(),
+      threshold: this.mg.config().nukeAllianceBreakThreshold(this.nuke.type()),
     });
 
     // Automatically reject incoming alliance requests.
@@ -139,25 +143,41 @@ export class NukeExecution implements Execution {
 
   tick(ticks: number): void {
     if (this.nuke === null) {
-      const spawn = this.player.canBuild(this.nukeType, this.dst);
-      if (spawn === false) {
+      const nearest = this.player.canBuild(this.nukeType, this.dst);
+      if (nearest === false) {
         console.warn(`cannot build Nuke`);
         this.active = false;
         return;
       }
+      const planned = this.silo;
+      this.silo = null;
+      const spawn =
+        planned !== null && this.canLaunchFrom(planned)
+          ? planned.tile()
+          : nearest;
+      // The planned silo cannot launch: the wait was timed for its flight.
+      // Keep the planned landing tick from the silo this nuke uses instead.
+      if (
+        planned !== null &&
+        planned.tile() !== spawn &&
+        (this.src ?? null) === null
+      ) {
+        this.waitTicks = Math.max(
+          0,
+          this.waitTicks +
+            this.flightTicks(planned.tile()) -
+            this.flightTicks(spawn),
+        );
+      }
       // The launch tile can be overridden by the caller (e.g. MIRV warheads
       // launch from the MIRV separation point, not a silo).
       this.src ??= spawn;
-      const silo = this.player
-        .units(UnitType.MissileSilo)
-        .find((silo) => silo.tile() === spawn);
-      // Stacked purchases launch several nukes across ticks; delay each missile
-      // so launches from the same silo trail each other instead of overlapping.
-      // The silo remembers the last departure it handed out, because its timer
-      // queue drops entries as slots reload and cannot be used for this.
-      if (silo !== undefined) {
-        this.waitTicks += silo.reserveNukeDeparture() - this.mg.ticks();
-      }
+      const silo =
+        planned !== null && planned.tile() === spawn
+          ? planned
+          : this.player
+              .units(UnitType.MissileSilo)
+              .find((silo) => silo.tile() === spawn);
       this.nuke = this.player.buildUnit(this.nukeType, this.src, {
         targetTile: this.dst,
         trajectory: this.getTrajectory(this.dst),
@@ -186,13 +206,13 @@ export class NukeExecution implements Execution {
             target.id(),
           );
         }
-
-        if (this.nukeType === UnitType.MIRV) {
-          this.mg.recordMirvLaunch();
-        }
-        // Record stats
-        this.mg.stats().bombLaunch(this.player, target, this.nukeType);
       }
+
+      if (this.nukeType === UnitType.MIRV) {
+        this.mg.recordMirvLaunch();
+      }
+      // Record stats
+      this.mg.stats().bombLaunch(this.player, this.target(), this.nukeType);
 
       // after sending a nuke set the missilesilo on cooldown
       if (silo) {
@@ -208,7 +228,13 @@ export class NukeExecution implements Execution {
     }
 
     if (this.waitTicks > 0) {
-      this.nuke.updateNukeState({ waitTicks: --this.waitTicks });
+      // Only the last step of the countdown reaches the client: it hides a
+      // waiting nuke while waitTicks > 0 and needs nothing in between.
+      this.waitTicks--;
+      this.nuke.updateNukeState(
+        { waitTicks: this.waitTicks },
+        this.waitTicks > 0,
+      );
       return;
     }
 
@@ -242,31 +268,50 @@ export class NukeExecution implements Execution {
     }
   }
 
+  private flightTicks(src: TileRef): number {
+    return nukeFlightTicks(
+      this.mg,
+      this.nukeType,
+      src,
+      this.dst,
+      this.rocketDirectionUp,
+    );
+  }
+
+  private canLaunchFrom(silo: Unit): boolean {
+    return (
+      silo.isActive() &&
+      silo.owner() === this.player &&
+      !silo.isUnderConstruction() &&
+      !silo.isInCooldown()
+    );
+  }
+
   public getNuke(): Unit | null {
     return this.nuke;
+  }
+
+  /** The bomb this launch will spawn on its first tick, until it does. */
+  public pendingBomb(): {
+    owner: Player;
+    tile: TileRef;
+    type: NukeType;
+  } | null {
+    if (!this.active || this.nuke !== null) return null;
+    return { owner: this.player, tile: this.dst, type: this.nukeType };
   }
 
   /**
    * Record a motion plan so the client can derive the nuke's position each
    * tick instead of receiving per-tick unit updates (see TradeShipExecution).
-   * Replays a separate pathfinder because the curve's cached points don't
-   * advance exactly one index per tick — the plan path must be the exact
-   * tile sequence that movement's `next()` calls will produce.
+   * Uses the nuke's precomputed trajectory directly so the plan matches the
+   * exact tile sequence of flight.
    */
   private recordMotionPlan(ticks: number): void {
     if (this.nuke === null || this.src === undefined || this.src === null) {
       return;
     }
-    const pathFinder = UniversalPathFinding.Parabola(this.mg, {
-      increment: this.speed,
-      directionUp: this.rocketDirectionUp,
-    });
-    const path: TileRef[] = [this.src];
-    let result = pathFinder.next(this.src, this.dst, this.speed);
-    while (result.status === PathStatus.NEXT) {
-      path.push(result.node);
-      result = pathFinder.next(this.src, this.dst, this.speed);
-    }
+    const path: TileRef[] = this.nuke.trajectory();
     this.mg.recordMotionPlan({
       kind: "grid",
       unitId: this.nuke.id(),
@@ -277,19 +322,8 @@ export class NukeExecution implements Execution {
     });
   }
 
-  private getTrajectory(target: TileRef): TrajectoryTile[] {
-    const trajectoryTiles: TrajectoryTile[] = [];
-    const targetRangeSquared =
-      this.mg.config().defaultNukeTargetableRange() ** 2;
-    const allTiles = this.pathFinder.findPath(this.src!, target) ?? [];
-    for (const tile of allTiles) {
-      trajectoryTiles.push({
-        tile,
-        targetable: this.isTargetable(target, tile, targetRangeSquared),
-      });
-    }
-
-    return trajectoryTiles;
+  private getTrajectory(target: TileRef): TileRef[] {
+    return this.pathFinder.findPath(this.src!, target) ?? [];
   }
 
   private isTargetable(
@@ -398,6 +432,7 @@ export class NukeExecution implements Execution {
       speed: this.speed,
       waitTicks: this.waitTicks,
       rocketDirectionUp: this.rocketDirectionUp,
+      silo: w.unitOrNull(this.silo),
     });
   }
 
@@ -415,6 +450,7 @@ export class NukeExecution implements Execution {
     this.speed = s.speed;
     this.waitTicks = s.waitTicks;
     this.rocketDirectionUp = s.rocketDirectionUp;
+    this.silo = r.unitOrNull(s.silo);
   }
 }
 
@@ -430,12 +466,18 @@ const NukeStateSchema = z.object({
   speed: zNum(),
   waitTicks: zInt(),
   rocketDirectionUp: z.boolean(),
+  // The planned silo, until the first tick launches from it.
+  silo: zRef().nullable(),
 });
 type NukeState = z.infer<typeof NukeStateSchema>;
 
 export const NukeExecutionSnapshot = execSnapshotType({
   name: "Nuke",
-  version: 1,
+  version: 2,
+  migrations: {
+    // v2 adds the salvo plan's silo; older launches pick the nearest silo.
+    1: (d) => ({ ...d, silo: null }),
+  },
   schema: NukeStateSchema,
   cls: () => NukeExecution,
 });

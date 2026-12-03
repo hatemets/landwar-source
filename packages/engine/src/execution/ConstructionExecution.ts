@@ -1,5 +1,9 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { Tick, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  MAX_UPGRADE_AMOUNT,
+  Tick,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import {
   zInt,
   zPlayerRef,
@@ -20,10 +24,35 @@ import { FactoryExecution } from "./FactoryExecution";
 import { MirvExecution } from "./MIRVExecution";
 import { MissileSiloExecution } from "./MissileSiloExecution";
 import { NukeExecution } from "./NukeExecution";
+import { planNukeSalvo } from "./NukeSalvo";
 import { PortExecution } from "./PortExecution";
 import { ReactorExecution } from "./ReactorExecution";
 import { SAMLauncherExecution } from "./SAMLauncherExecution";
 import { WarshipExecution } from "./WarshipExecution";
+
+/**
+ * The execution that runs a finished structure: what construction adds when
+ * it completes, and what the scenario editor's finalize gives the structures
+ * it placed.
+ */
+export function structureExecution(structure: Unit): Execution {
+  switch (structure.type()) {
+    case UnitType.Port:
+      return new PortExecution(structure);
+    case UnitType.MissileSilo:
+      return new MissileSiloExecution(structure);
+    case UnitType.DefensePost:
+      return new DefensePostExecution(structure);
+    case UnitType.SAMLauncher:
+      return new SAMLauncherExecution(structure.owner(), null, structure);
+    case UnitType.City:
+      return new CityExecution(structure);
+    case UnitType.Factory:
+      return new FactoryExecution(structure);
+    default:
+      throw new Error(`${structure.type()} is not a structure`);
+  }
+}
 
 export class ConstructionExecution implements Execution {
   private structure: Unit | null = null;
@@ -120,20 +149,30 @@ export class ConstructionExecution implements Execution {
     switch (this.constructionType) {
       case UnitType.AtomBomb:
       case UnitType.HydrogenBomb: {
-        const count = this.amount ?? 1;
-        for (let i = 0; i < count; i++) {
-          // NukeExecution staggers same-tick launches per silo itself.
-          this.mg.addExecution(
-            new NukeExecution(
-              this.constructionType,
-              player,
-              this.tile,
-              null,
-              -1,
-              0,
-              this.rocketDirectionUp,
-            ),
-          );
+        // One salvo per silo, timed so every silo's nukes land together.
+        const groups = planNukeSalvo(
+          this.mg,
+          player,
+          this.constructionType,
+          this.tile,
+          this.amount ?? 1,
+          this.rocketDirectionUp ?? true,
+        );
+        for (const group of groups) {
+          for (let i = 0; i < group.count; i++) {
+            this.mg.addExecution(
+              new NukeExecution(
+                this.constructionType,
+                player,
+                this.tile,
+                null,
+                -1,
+                group.waitTicks,
+                this.rocketDirectionUp,
+                group.silo,
+              ),
+            );
+          }
         }
         break;
       }
@@ -152,24 +191,12 @@ export class ConstructionExecution implements Execution {
         break;
       }
       case UnitType.Port:
-        this.mg.addExecution(new PortExecution(this.structure!));
-        break;
       case UnitType.MissileSilo:
-        this.mg.addExecution(new MissileSiloExecution(this.structure!));
-        break;
       case UnitType.DefensePost:
-        this.mg.addExecution(new DefensePostExecution(this.structure!));
-        break;
       case UnitType.SAMLauncher:
-        this.mg.addExecution(
-          new SAMLauncherExecution(player, null, this.structure!),
-        );
-        break;
       case UnitType.City:
-        this.mg.addExecution(new CityExecution(this.structure!));
-        break;
       case UnitType.Factory:
-        this.mg.addExecution(new FactoryExecution(this.structure!));
+        this.mg.addExecution(structureExecution(this.structure!));
         break;
       case UnitType.Reactor:
         this.mg.addExecution(new ReactorExecution(this.structure!));
@@ -240,7 +267,8 @@ const ConstructionStateSchema = z.object({
   // Validated in init, so a pending execution may hold any number.
   tile: zInt(),
   rocketDirectionUp: z.boolean().optional(),
-  amount: zInt().optional(),
+  // As BuildUnitIntentSchema bounds it: a bomb build launches this many.
+  amount: zInt().min(1).max(MAX_UPGRADE_AMOUNT).optional(),
   structure: zRef().nullable(),
   // Unset until a structure with a build time is placed.
   ticksUntilComplete: zInt().optional(),

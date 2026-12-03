@@ -63,8 +63,8 @@ describe("MapPlaylist economy rotation", () => {
     const n = 300;
     for (let i = 0; i < n; i++) {
       const { gameMap } = await playlist.gameConfig("ffa");
-      if (PRIME_TIME_MAPS.includes(gameMap)) realWorld++;
-      if (NUKE_WARS_MAPS.includes(gameMap)) nukeWars++;
+      if (PRIME_TIME_MAPS.includes(gameMap as GameMapType)) realWorld++;
+      if (NUKE_WARS_MAPS.includes(gameMap as GameMapType)) nukeWars++;
     }
     expect(nukeWars / n).toBe(1 / NUKE_WARS_EVERY);
     expect(realWorld / n).toBeGreaterThan(0.6);
@@ -74,7 +74,7 @@ describe("MapPlaylist economy rotation", () => {
     const playlist = new MapPlaylist();
     for (let i = 0; i < NUKE_WARS_EVERY - 1; i++) {
       const config = await playlist.gameConfig("ffa");
-      expect(NUKE_WARS_MAPS).not.toContain(config.gameMap);
+      expect(NUKE_WARS_MAPS).not.toContain(config.gameMap as GameMapType);
     }
     const war = await playlist.gameConfig("ffa");
     expect(GameConfigSchema.safeParse(war).success).toBe(true);
@@ -111,7 +111,8 @@ describe("MapPlaylist economy rotation", () => {
     const configs = [];
     while (configs.length < ECONOMY_ROTATION.length) {
       const config = await playlist.gameConfig("ffa");
-      if (!NUKE_WARS_MAPS.includes(config.gameMap)) configs.push(config);
+      if (!NUKE_WARS_MAPS.includes(config.gameMap as GameMapType))
+        configs.push(config);
     }
     for (const [i, preset] of ECONOMY_ROTATION.entries()) {
       const config = configs[i]!;
@@ -207,9 +208,9 @@ describe("MapPlaylist team and special mix", () => {
   // A team queue that only holds the given map.
   function teamQueueOf(map: GameMapType): MapPlaylist {
     const playlist = new MapPlaylist();
-    playlist.setWeightOverrides(
+    playlist.setWeights(
       Object.fromEntries(
-        maps.map((m) => [m.type, { teamFrequency: m.type === map ? 1 : 0 }]),
+        maps.map((m) => [m.type, { teamWeight: m.type === map ? 1 : 0 }]),
       ),
     );
     return playlist;

@@ -4,12 +4,12 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
 import { DeleteUnitExecution } from "@openfront/engine/execution/DeleteUnitExecution";
 import { meltDown } from "@openfront/engine/execution/NukeBlast";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { PlayerExecution } from "@openfront/engine/execution/PlayerExecution";
-import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "./util/Setup";
 

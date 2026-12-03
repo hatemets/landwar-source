@@ -12,11 +12,14 @@ import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
 import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
-import { generateID } from "@openfront/shared/SharedUtil";
 import {
   RANKED_1V1_MAPS,
   RANKED_TIME_LIMIT_MINUTES,
 } from "@openfront/shared/RankedMaps";
+import {
+  generateID,
+  generateSingleplayerGameID,
+} from "@openfront/shared/SharedUtil";
 import { PlayerCosmetics } from "@openfront/shared/WireSchemas";
 import { html, TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -332,10 +335,11 @@ export class SinglePlayerModal extends BaseModal {
         ? html`<button
               @click=${this.toggleAchievements}
               aria-pressed=${this.showAchievements}
-              class="flex items-center gap-2 h-9 px-3 rounded-md transition-colors duration-150 shrink-0 ${this
-                .showAchievements
-                ? "bg-[var(--field-accent)] text-white"
-                : "bg-[var(--field-raised)] hover:bg-[var(--field-hover)] text-white/60"}"
+              class="flex items-center gap-2 h-9 px-3 rounded-md transition-colors duration-150 shrink-0 ${
+                this.showAchievements
+                  ? "bg-[var(--field-accent)] text-white"
+                  : "bg-[var(--field-raised)] hover:bg-[var(--field-hover)] text-white/60"
+              }"
             >
               <img
                 src=${assetUrl("images/MedalIconWhite.svg")}
@@ -558,8 +562,9 @@ export class SinglePlayerModal extends BaseModal {
             }}
             @map-selected=${this.handleConfigMapSelected}
             @difficulty-selected=${this.handleConfigDifficultySelected}
-            @doomsday-clock-speed-selected=${this
-              .handleConfigDoomsdayClockSpeedSelected}
+            @doomsday-clock-speed-selected=${
+              this.handleConfigDoomsdayClockSpeedSelected
+            }
             @game-mode-selected=${this.handleConfigGameModeSelected}
             @team-count-selected=${this.handleConfigTeamCountSelected}
             @bots-changed=${this.handleBotsChange}
@@ -571,21 +576,23 @@ export class SinglePlayerModal extends BaseModal {
 
         <!-- Footer Action -->
         <div class="setup-footer shrink-0">
-          ${responseHasLinkedIdentity(this.userMeResponse) &&
-          this.hasOptionsChanged()
-            ? html`<div
-                class="mb-4 px-4 py-3 rounded-md bg-[var(--field-warning-soft)] text-[var(--field-paper)] text-sm normal-case tracking-normal"
-              >
-                ${translateText("single_modal.options_changed_no_achievements")}
-              </div>`
-            : null}
+          ${
+            responseHasLinkedIdentity(this.userMeResponse) &&
+            this.hasOptionsChanged()
+              ? html`<div
+                  class="mb-4 px-4 py-3 rounded-md bg-[var(--field-warning-soft)] text-[var(--field-paper)] text-sm normal-case tracking-normal"
+                >
+                  ${translateText("single_modal.options_changed_no_achievements")}
+                </div>`
+              : null
+          }
           <o-button
             variant="primary"
             width="block"
             size="lg"
-            translationKey=${this.starting
-              ? "game_settings.starting"
-              : "game_settings.start"}
+            translationKey=${
+              this.starting ? "game_settings.starting" : "game_settings.start"
+            }
             .disable=${this.starting}
             @click=${this.startGame}
           ></o-button>
@@ -1107,7 +1114,7 @@ export class SinglePlayerModal extends BaseModal {
         `Starting single player game with map: ${GameMapType[config.gameMap as keyof typeof GameMapType]}`,
       );
       const clientID = generateID();
-      const gameID = generateID();
+      const gameID = generateSingleplayerGameID();
 
       const usernameInput = document.querySelector(
         "username-input",

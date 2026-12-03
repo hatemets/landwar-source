@@ -120,13 +120,13 @@ npm run dev:prod
   pnpm run format
   ```
 
-- **Lint code with Oxlint and ESLint**:
+- **Lint code with Oxlint**:
 
   ```bash
   pnpm run lint
   ```
 
-- **Lint and fix code with Oxlint and ESLint**:
+- **Lint and fix code with Oxlint**:
 
   ```bash
   pnpm run lint:fix

@@ -1,5 +1,6 @@
+import { GameMode } from "@openfront/engine-api/game/GameTypes";
 import { ID, isValidGameID } from "@openfront/engine-api/Schemas";
-import { shutdownAnalytics } from "./Analytics";
+import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
 import { CloseCode, CloseReason } from "@openfront/shared/CloseCodes";
 import { generateID } from "@openfront/shared/SharedUtil";
 import {
@@ -10,6 +11,7 @@ import {
   MAX_HOSTED_LOBBY_PLAYERS,
   MIN_HOSTED_LOBBY_AUTO_START_MS,
   MIN_HOSTED_LOBBY_PLAYERS,
+  parseClientAnonymize,
   ServerErrorMessage,
 } from "@openfront/shared/WireSchemas";
 import {
@@ -30,6 +32,7 @@ import { fileURLToPath } from "url";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 import { registerAdminBotRoutes } from "./AdminBotRoutes";
+import { shutdownAnalytics } from "./Analytics";
 import { findUserById } from "./auth/users";
 import { censorPlayer } from "./Censor";
 import { Client } from "./Client";
@@ -39,6 +42,7 @@ import { gameApiCors } from "./GameApiCors";
 import { GameManager } from "./GameManager";
 import { registerGamePreviewRoute } from "./GamePreviewRoute";
 import type { GameServer } from "./GameServer";
+import { loadGatekeeper } from "./Gatekeeper";
 import { verifyClientToken } from "./jwt";
 import { canCreateLobby, canListLobby } from "./LobbyRules";
 import { logger } from "./Logger";
@@ -50,13 +54,20 @@ import { rejoinOrClose } from "./Rejoin";
 import { ServerEnv } from "./ServerEnv";
 import { SingleplayerPresence } from "./SingleplayerPresence";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
-import { noopMatchTelemetryEmitter } from "./telemetry/MatchTelemetry";
 import { MAX_WEBSOCKET_PAYLOAD_BYTES } from "./WebSocketLimits";
 import { WorkerLobbyService } from "./WorkerLobbyService";
 import { stripWorkerPrefix } from "./WorkerPathPrefix";
 
 const workerId = ServerEnv.workerId() ?? 0;
 const log = logger.child({ comp: `w_${workerId}` });
+
+export function isSocketClosed(
+  ws: WebSocket | { readyState: number },
+): boolean {
+  return (
+    ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED
+  );
+}
 
 // Worker setup
 export async function startWorker() {
@@ -74,8 +85,8 @@ export async function startWorker() {
     maxPayload: MAX_WEBSOCKET_PAYLOAD_BYTES,
   });
 
-  const buildHash = ServerEnv.gitCommit();
-  const gm = new GameManager(log, noopMatchTelemetryEmitter, buildHash);
+  const gatekeeper = await loadGatekeeper(log);
+  const gm = new GameManager(log, gatekeeper);
 
   // Initialize lobby service (handles WebSocket upgrade routing)
   const lobbyService = new WorkerLobbyService(server, wss, gm, log);
@@ -239,110 +250,7 @@ export async function startWorker() {
     });
   });
 
-  // Toggle whether a private lobby is visible in the public lobby browser.
-  // Creator-only; listing requires an active subscription (checked fresh
-  // against the API) and is limited to one listed lobby per creator.
-  app.post("/api/game/:id/listing", async (req, res) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith("Bearer ")) {
-      return res.status(400).json({ error: "Authorization header required" });
-    }
-    const token = authHeader.substring("Bearer ".length);
-    const auth = await verifyClientToken(token);
-    if (auth.type !== "success") {
-      return res.status(401).json({ error: "Invalid token" });
-    }
-
-    const parsed = z
-      .object({
-        listed: z.boolean(),
-        autoStartMs: z
-          .number()
-          .int()
-          .min(MIN_HOSTED_LOBBY_AUTO_START_MS)
-          .max(HOSTED_LOBBY_AUTO_START_MS)
-          .optional(),
-        maxPlayers: z
-          .number()
-          .int()
-          .min(MIN_HOSTED_LOBBY_PLAYERS)
-          .max(MAX_HOSTED_LOBBY_PLAYERS)
-          .optional(),
-      })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: z.prettifyError(parsed.error) });
-    }
-    const { listed, autoStartMs, maxPlayers } = parsed.data;
-
-    const game = gm.game(req.params.id);
-    if (game === null) {
-      return res.status(404).json({ error: "Game not found" });
-    }
-    if (!game.isCreator(auth.persistentId)) {
-      return res
-        .status(403)
-        .json({ error: "Only the lobby creator can change its listing" });
-    }
-    if (game.isPublic() || game.hasStarted()) {
-      return res.status(409).json({ error: "Game cannot be listed" });
-    }
-    // Listing is one-way for the host: players recruited from the lobby
-    // browser must not lose the lobby they joined. Only the master delists
-    // (duplicate creator / cap overflow).
-    if (!listed && game.isListed()) {
-      return res.status(409).json({ error: "listing_permanent" });
-    }
-
-    if (listed) {
-      // A whitelisted lobby would be advertised to everyone yet reject every
-      // joiner; the whitelist itself is stripped from the broadcast, so
-      // browsers could not even tell why.
-      if (game.hasJoinWhitelist()) {
-        return res.status(409).json({ error: "listing_whitelist_enabled" });
-      }
-
-      // Host cheats give the host an asymmetric advantage over players
-      // recruited from the lobby browser. Enabling them while listed is
-      // likewise rejected (GameServer's update_game_config handling).
-      if (game.hasHostCheats()) {
-        return res.status(409).json({ error: "listing_host_cheats_enabled" });
-      }
-
-      // A cap at or below the current head count would advertise a lobby
-      // nobody can join.
-      if (maxPlayers !== undefined && maxPlayers <= game.numPlayers()) {
-        return res.status(409).json({ error: "listing_max_players_too_low" });
-      }
-
-      // Only an account may list a lobby. Phase 3 sets the full lobby rules.
-      if (!canListLobby(auth.kind)) {
-        return res.status(403).json({ error: "login_required" });
-      }
-
-      const creatorID = game.hashedCreatorID();
-      if (
-        creatorID !== undefined &&
-        lobbyService.creatorHasListedLobby(creatorID, game.id)
-      ) {
-        return res.status(409).json({ error: "listing_limit_reached" });
-      }
-
-      // Cluster-wide cap to prevent listing spam. Approximate here (the
-      // broadcast lags by ~1s); the master's cap is the backstop.
-      if (lobbyService.hostedLobbyCount() >= MAX_HOSTED_LOBBIES) {
-        return res.status(409).json({ error: "listing_full" });
-      }
-    }
-
-    game.setListed(listed, { autoStartMs, maxPlayers });
-    log.info(`lobby listing ${listed ? "enabled" : "disabled"}`, {
-      gameID: game.id,
-      autoStartMs,
-      maxPlayers,
-    });
-    res.json({ listed });
-  });
+  registerListingRoute({ app, gm, lobbyService, log });
 
   // Singleplayer games run in the browser; the client beats here once a
   // minute so the worker can export how many are in progress (see
@@ -486,6 +394,9 @@ export async function startWorker() {
           ws.close(CloseCode.InternalError, CloseReason.InvalidToken);
           return;
         }
+        if (isSocketClosed(ws)) {
+          return;
+        }
         const { persistentId } = result;
         const isAccount = result.kind === "user";
 
@@ -537,6 +448,9 @@ export async function startWorker() {
           }
           publicId = user.publicId;
         }
+        if (isSocketClosed(ws)) {
+          return;
+        }
 
         // Clan tags and cosmetics came from the closed catalog. Kleopolis does
         // not honour them yet, so the client gets none.
@@ -552,6 +466,12 @@ export async function startWorker() {
           ws.close(CloseCode.Forbidden, CloseReason.CosmeticsForbidden);
           return;
         }
+        if (isSocketClosed(ws)) {
+          return;
+        }
+
+        const { anonymized, hideClanTagInTeams, hideCard } =
+          parseClientAnonymize(clientMsg.cosmetics?.anonymize);
 
         const client = new Client(
           generateID(),
@@ -568,7 +488,13 @@ export async function startWorker() {
           [],
           clientMsg.spectator === true,
           clientMsg.platform,
+          clientMsg.device,
           undefined,
+          undefined,
+          false,
+          anonymized,
+          hideClanTagInTeams,
+          hideCard,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);
@@ -667,4 +593,150 @@ export async function startWorker() {
   process.on("unhandledRejection", (reason, promise) => {
     log.error(`unhandled rejection at:`, promise, "reason:", reason);
   });
+}
+
+// Toggle whether a private lobby is visible in the public lobby browser.
+// Creator-only; only an account may list, and a creator lists one lobby at a
+// time.
+export function registerListingRoute(opts: {
+  app: express.Express;
+  gm: GameManager;
+  lobbyService: WorkerLobbyService;
+  log: typeof log;
+}) {
+  const { app, gm, lobbyService, log } = opts;
+
+  app.post(
+    "/api/game/:id/listing",
+    async (req: Request<{ id: string }>, res: Response) => {
+      const authHeader = req.headers.authorization;
+      if (!authHeader?.startsWith("Bearer ")) {
+        return res.status(400).json({ error: "Authorization header required" });
+      }
+      const token = authHeader.substring("Bearer ".length);
+      const auth = await verifyClientToken(token);
+      if (auth.type !== "success") {
+        return res.status(401).json({ error: "Invalid token" });
+      }
+
+      const parsed = z
+        .object({
+          listed: z.boolean(),
+          autoStartMs: z
+            .number()
+            .int()
+            .min(MIN_HOSTED_LOBBY_AUTO_START_MS)
+            .max(HOSTED_LOBBY_AUTO_START_MS)
+            .optional(),
+          maxPlayers: z
+            .number()
+            .int()
+            .min(MIN_HOSTED_LOBBY_PLAYERS)
+            .max(MAX_HOSTED_LOBBY_PLAYERS)
+            .optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: z.prettifyError(parsed.error) });
+      }
+      const { listed, autoStartMs, maxPlayers } = parsed.data;
+
+      const game = gm.game(req.params.id);
+      if (game === null) {
+        return res.status(404).json({ error: "Game not found" });
+      }
+      if (!game.isCreator(auth.persistentId)) {
+        return res
+          .status(403)
+          .json({ error: "Only the lobby creator can change its listing" });
+      }
+      if (game.isPublic() || game.hasStarted()) {
+        return res.status(409).json({ error: "Game cannot be listed" });
+      }
+      // Listing is one-way for the host: players recruited from the lobby
+      // browser must not lose the lobby they joined. Only the master delists
+      // (duplicate creator / cap overflow).
+      if (!listed && game.isListed()) {
+        return res.status(409).json({ error: "listing_permanent" });
+      }
+
+      if (listed) {
+        const error = getListingEligibilityError(game, maxPlayers);
+        if (error !== null) {
+          return res.status(409).json({ error });
+        }
+
+        // Only an account may list a lobby. Phase 3 sets the full lobby rules.
+        if (!canListLobby(auth.kind)) {
+          return res.status(403).json({ error: "login_required" });
+        }
+
+        const creatorID = game.hashedCreatorID();
+        if (
+          creatorID !== undefined &&
+          lobbyService.creatorHasListedLobby(creatorID, game.id)
+        ) {
+          return res.status(409).json({ error: "listing_limit_reached" });
+        }
+
+        // Cluster-wide cap to prevent listing spam. Approximate here (the
+        // broadcast lags by ~1s); the master's cap is the backstop.
+        if (lobbyService.hostedLobbyCount() >= MAX_HOSTED_LOBBIES) {
+          return res.status(409).json({ error: "listing_full" });
+        }
+      }
+
+      game.setListed(listed, { autoStartMs, maxPlayers });
+      log.info(`lobby listing ${listed ? "enabled" : "disabled"}`, {
+        gameID: game.id,
+        autoStartMs,
+        maxPlayers,
+      });
+      res.json({ listed });
+    },
+  );
+}
+
+// Checks mutable lobby settings that make a lobby ineligible for public
+// listing.
+export function getListingEligibilityError(
+  game: GameServer,
+  maxPlayers?: number,
+): string | null {
+  if (game.isPublic() || game.hasStarted()) {
+    return "Game cannot be listed";
+  }
+  // A whitelisted lobby would be advertised to everyone yet reject every
+  // joiner; the whitelist itself is stripped from the broadcast, so browsers
+  // could not even tell why.
+  if (game.hasJoinWhitelist()) {
+    return "listing_whitelist_enabled";
+  }
+  // Host cheats give the host an asymmetric advantage over players recruited
+  // from the lobby browser.
+  if (game.hasHostCheats()) {
+    return "listing_host_cheats_enabled";
+  }
+  // A scenario lobby seats exactly its nations, whatever the dialog asks.
+  const requested = game.hasScenario() ? undefined : maxPlayers;
+  const cap =
+    requested ?? (game.isListed() ? undefined : game.gameConfig.maxPlayers);
+  if (cap !== undefined) {
+    const effectiveCap =
+      game.gameConfig.gameMode === GameMode.Team
+        ? adjustForTeams(cap, game.gameConfig.playerTeams)
+        : cap;
+    const currentOrProjected = game.isListed()
+      ? game.numPlayers()
+      : game.projectedPlayerCountForMaxPlayers(effectiveCap);
+    // A cap at or below the current head count would advertise a lobby
+    // nobody can join.
+    if (effectiveCap <= currentOrProjected) {
+      return "listing_max_players_too_low";
+    }
+    if (effectiveCap > MAX_HOSTED_LOBBY_PLAYERS) {
+      return "listing_max_players_too_high";
+    }
+  }
+  return null;
 }

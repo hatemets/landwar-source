@@ -9,7 +9,8 @@ import type { NukeTrajectoryData } from "../../types";
 
 // Upstream constants
 const PARABOLA_MIN_HEIGHT = 50;
-const TARGETABLE_RANGE = 150;
+/** Nukes are targetable within this many tiles of their silo or target (EngineConfig.defaultNukeTargetableRange). */
+export const TARGETABLE_RANGE = 150;
 const TARGETABLE_RANGE_SQ = TARGETABLE_RANGE * TARGETABLE_RANGE;
 const THRESHOLD_SAMPLES = 32;
 

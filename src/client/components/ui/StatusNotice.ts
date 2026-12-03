@@ -29,15 +29,17 @@ export function statusNotice(
       >${unsafeSVG(TONE_ICONS[tone])}</span
     >
     <p class="lw-notice__text">${message}</p>
-    ${options.onDismiss
-      ? html`<button
-          type="button"
-          class="lw-notice__dismiss"
-          aria-label=${options.dismissLabel ?? ""}
-          @click=${options.onDismiss}
-        >
-          ${unsafeSVG(close)}
-        </button>`
-      : nothing}
+    ${
+      options.onDismiss
+        ? html`<button
+            type="button"
+            class="lw-notice__dismiss"
+            aria-label=${options.dismissLabel ?? ""}
+            @click=${options.onDismiss}
+          >
+            ${unsafeSVG(close)}
+          </button>`
+        : nothing
+    }
   </div>`;
 }

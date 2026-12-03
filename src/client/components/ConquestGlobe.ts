@@ -34,17 +34,19 @@ export function renderGlobeLoader(
 ): TemplateResult {
   return html`
     <div
-      class="flex flex-col items-center justify-center text-[var(--field-paper)] ${compact
-        ? "gap-2 py-3"
-        : "gap-4 p-6 h-full min-h-[320px]"}"
+      class="flex flex-col items-center justify-center text-[var(--field-paper)] ${
+        compact ? "gap-2 py-3" : "gap-4 p-6 h-full min-h-[320px]"
+      }"
       role="status"
     >
       <conquest-globe
         class="block max-w-full ${compact ? "size-20" : "size-56"}"
       ></conquest-globe>
-      ${message
-        ? html`<p class="text-sm text-[var(--field-muted)]">${message}</p>`
-        : nothing}
+      ${
+        message
+          ? html`<p class="text-sm text-[var(--field-muted)]">${message}</p>`
+          : nothing
+      }
     </div>
   `;
 }
@@ -146,10 +148,11 @@ export class ConquestGlobe extends LitElement {
     // pan-y keeps a vertical swipe scrolling the page on touch screens.
     return html`<canvas
       aria-hidden="true"
-      class="block size-full opacity-0 transition-opacity duration-150 ${this
-        .interactive
-        ? "pointer-events-auto cursor-grab touch-pan-y active:cursor-grabbing"
-        : ""}"
+      class="block size-full opacity-0 transition-opacity duration-150 ${
+        this.interactive
+          ? "pointer-events-auto cursor-grab touch-pan-y active:cursor-grabbing"
+          : ""
+      }"
       @pointerdown=${this.onPointerDown}
       @pointermove=${this.onPointerMove}
       @pointerup=${this.onPointerUp}

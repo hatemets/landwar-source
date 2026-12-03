@@ -60,7 +60,7 @@ function upgradeOneByOne(player: Player, units: Unit[], types: UnitType[]) {
     .filter((u) => types.includes(u.type()))
     .sort((a, b) => a.level() - b.level() || a.id() - b.id());
   const tooDear = new Set<UnitType>();
-  for (let progress = true; progress; ) {
+  for (let progress = true; progress;) {
     progress = false;
     for (const u of list) {
       if (tooDear.has(u.type())) continue;
@@ -80,8 +80,8 @@ function run(game: Game, player: Player, types: UnitType[]) {
 }
 
 describe("MaxUpgradeExecution", () => {
-  it("buys past the 50-level intent cap in one intent", async () => {
-    const { game, player, units } = await world(200_000_000n);
+  it("buys past the per-build intent cap in one intent", async () => {
+    const { game, player, units } = await world(1_000_000_000n);
     run(game, player, [UnitType.City]);
     const cities = units.filter((u) => u.type() === UnitType.City);
     const added = cities.reduce((a, u) => a + u.level() - 1, 0);

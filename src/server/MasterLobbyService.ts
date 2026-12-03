@@ -1,3 +1,4 @@
+import { nextPrimeTime, PRIME_TIME_LEAD_MS } from "@openfront/shared/PrimeTime";
 import {
   HOSTED_LOBBY_AUTO_START_MS,
   MAX_HOSTED_LOBBIES,
@@ -7,7 +8,6 @@ import {
   SCHEDULED_PUBLIC_GAME_TYPES,
   ScheduledPublicGameType,
 } from "@openfront/shared/WireSchemas";
-import { nextPrimeTime, PRIME_TIME_LEAD_MS } from "@openfront/shared/PrimeTime";
 import { Worker } from "cluster";
 import winston from "winston";
 import {

@@ -31,18 +31,21 @@ export class SettingToggle extends LitElement {
 
     return html`
       <label
-        class="flex flex-row items-center justify-between w-full min-h-10 px-3 py-2 rounded-lg transition-colors duration-150 gap-3 ${this
-          .disabled
-          ? "opacity-50 cursor-not-allowed"
-          : "hover:bg-white/[0.04] cursor-pointer"} ${rainbowClass}"
+        class="flex flex-row items-center justify-between w-full min-h-10 px-3 py-2 rounded-lg transition-colors duration-150 gap-3 ${
+          this.disabled
+            ? "opacity-50 cursor-not-allowed"
+            : "hover:bg-white/[0.04] cursor-pointer"
+        } ${rainbowClass}"
       >
         <div class="flex flex-col flex-1 min-w-0">
           <div class="text-white text-sm font-medium">${this.label}</div>
-          ${this.description
-            ? html`<div class="text-white/50 text-xs leading-snug">
-                ${this.description}
-              </div>`
-            : null}
+          ${
+            this.description
+              ? html`<div class="text-white/50 text-xs leading-snug">
+                  ${this.description}
+                </div>`
+              : null
+          }
         </div>
 
         <span class="setup-switch">

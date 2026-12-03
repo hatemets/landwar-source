@@ -125,19 +125,18 @@ export class ChatDisplay extends LitElement implements Controller {
     }
     return html`
       <div
-        class="pointer-events-auto ${this._hidden
-          ? "w-fit px-3 py-1"
-          : ""} rounded-lg bg-gray-900/90 relative max-h-[30vh] flex flex-col-reverse overflow-y-auto w-full lg:bottom-2.5 lg:right-2.5 z-50 lg:max-w-[30vw] lg:w-full lg:w-auto"
+        class="pointer-events-auto ${
+          this._hidden ? "w-fit px-3 py-1" : ""
+        } rounded-lg sm:max-lg:landscape:rounded-l-none bg-gray-900/90 relative max-h-[calc(30vh/var(--hud-zoom,1))] flex flex-col-reverse overflow-y-auto w-full lg:bottom-2.5 lg:right-2.5 z-50 lg:max-w-[calc(30vw/var(--hud-zoom,1))] lg:w-full lg:w-auto"
       >
         <div>
           <div
             class="w-full bg-gray-900 sticky top-0 px-3 py-1 text-sm font-medium"
           >
             <button
-              class="text-white cursor-pointer pointer-events-auto ${this
-                ._hidden
-                ? "hidden"
-                : ""}"
+              class="text-white cursor-pointer pointer-events-auto ${
+                this._hidden ? "hidden" : ""
+              }"
               @click=${this.toggleHidden}
             >
               Hide
@@ -145,26 +144,24 @@ export class ChatDisplay extends LitElement implements Controller {
           </div>
 
           <button
-            class="text-white text-sm font-medium cursor-pointer pointer-events-auto ${this
-              ._hidden
-              ? ""
-              : "hidden"}"
+            class="text-white text-sm font-medium cursor-pointer pointer-events-auto ${
+              this._hidden ? "" : "hidden"
+            }"
             @click=${this.toggleHidden}
           >
             Chat
             <span
-              class="${this.newEvents
-                ? ""
-                : "hidden"} inline-block px-2 bg-red-500 rounded-sm tabular-nums"
+              class="${
+                this.newEvents ? "" : "hidden"
+              } inline-block px-2 bg-red-500 rounded-sm tabular-nums"
               >${this.newEvents}</span
             >
           </button>
 
           <table
-            class="w-full border-collapse text-white text-sm pointer-events-none ${this
-              ._hidden
-              ? "hidden"
-              : ""}"
+            class="w-full border-collapse text-white text-sm pointer-events-none ${
+              this._hidden ? "hidden" : ""
+            }"
           >
             <tbody>
               ${this.chatEvents.map(

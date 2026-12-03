@@ -2,7 +2,14 @@ import { LitElement, TemplateResult, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { translateText } from "../../Utils";
 
-type ButtonVariant = "primary" | "secondary" | "danger" | "warning" | "ghost";
+type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "danger"
+  | "warning"
+  | "ghost"
+  // A destructive action shown as red text, not a full button.
+  | "dangerLink";
 type ButtonSize = "xs" | "sm" | "md" | "lg";
 type ButtonWidth = "auto" | "block" | "blockDesktop" | "fill";
 type IconPosition = "left" | "right" | "only";
@@ -43,6 +50,8 @@ export class OButton extends LitElement {
         return "bg-amber-400 hover:bg-amber-300 text-gray-900 disabled:bg-white/[0.06] disabled:text-white/35";
       case "ghost":
         return "bg-transparent hover:bg-white/[0.07] text-white disabled:text-white/35 disabled:hover:bg-transparent";
+      case "dangerLink":
+        return "bg-transparent text-red-400 hover:text-red-300 hover:underline underline-offset-2 !px-0 disabled:text-gray-500";
     }
   }
 

@@ -277,9 +277,22 @@ export class LeaderboardPlayerList extends LitElement {
 
     const containerRect = this.scrollContainer.getBoundingClientRect();
     const rowRect = currentRow.getBoundingClientRect();
+    // Bound by the sticky header and, while shown, the sticky footer: the
+    // footer's height gives a hysteresis gap, so the row does not flip the
+    // footer on and off at the table's bottom edge.
+    const thead = this.scrollContainer.querySelector("thead");
+    const topBound = thead
+      ? thead.getBoundingClientRect().bottom
+      : containerRect.top;
+    const tfoot = this.showStickyUser
+      ? this.scrollContainer.querySelector("tfoot")
+      : null;
+    const bottomBound = tfoot
+      ? tfoot.getBoundingClientRect().top
+      : containerRect.top + this.scrollContainer.clientHeight;
+
     const isVisible =
-      rowRect.top >= containerRect.top &&
-      rowRect.bottom <= containerRect.bottom;
+      rowRect.top >= topBound - 1 && rowRect.bottom <= bottomBound + 1;
     this.showStickyUser = !isVisible;
   }
 
@@ -411,9 +424,9 @@ export class LeaderboardPlayerList extends LitElement {
     return html`
       <tr
         data-current-user=${isCurrentUser ? "true" : "false"}
-        class="border-b border-white/5 hover:bg-white/[0.07] transition-colors group ${isCurrentUser
-          ? "bg-blue-500/15"
-          : ""}"
+        class="border-b border-white/5 hover:bg-white/[0.07] transition-colors group ${
+          isCurrentUser ? "bg-blue-500/15" : ""
+        }"
       >
         <td class="py-3 px-4 text-center">
           <div
@@ -442,9 +455,9 @@ export class LeaderboardPlayerList extends LitElement {
         <td class="py-3 px-4 text-right pr-6">
           <div class="inline-flex flex-col items-end">
             <span
-              class="font-mono ${player.winRate >= 0.5
-                ? "text-green-400"
-                : "text-red-400"}"
+              class="font-mono ${
+                player.winRate >= 0.5 ? "text-green-400" : "text-red-400"
+              }"
               >${(player.winRate * 100).toFixed(1)}%</span
             >
             <span

@@ -7,10 +7,16 @@ import { GameView, PlayerView } from "../../view";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import quickChatData from "resources/QuickChat.json";
 import { CloseViewEvent, ShowChatMenuEvent } from "../../InputHandler";
+import "../../components/OfIcon";
 import { TransformHandler } from "../../TransformHandler";
 import { SendQuickChatEvent } from "../../Transport";
 import { hasOwnTranslation, translateText } from "../../Utils";
-import { menuIcon } from "../../components/ui/MenuIcon";
+import {
+  HUD_ICON_BUTTON,
+  HUD_LABEL,
+  hudModalHeader,
+  hudSwitch,
+} from "../HudModal";
 
 export type QuickChatPhrase = {
   key: string;
@@ -51,6 +57,7 @@ const CORE_PHRASES = new Set([
   "misc.team_up",
   "warnings.betrayed",
   "warnings.mirv_ready",
+  "warnings.renew_or_nuke",
 ]);
 
 // Phrases the panel shows under another category than their key's. Display
@@ -131,35 +138,25 @@ export class ChatModal extends LitElement {
     }
     return html`
       <div
-        class="fixed inset-0 bg-black/15 flex items-start sm:items-center justify-center z-10002 pt-4 sm:pt-0"
+        class="fixed inset-0 z-10002 flex items-start justify-center bg-black/15 pt-4 sm:items-center sm:pt-0"
         @click=${(e: MouseEvent) =>
           e.target === e.currentTarget && this.close()}
       >
-        <div class="relative">
-          <button
-            class="absolute -top-3 -right-3 w-7 h-7 flex items-center justify-center
-                    bg-gray-800 hover:bg-gray-700 text-white rounded-md transition-colors z-10004"
-            aria-label=${translateText("common.close")}
-            @click=${() => this.close()}
-          >
-            ${menuIcon("x", "size-4")}
-          </button>
-          <div
-            class="bg-gray-900 p-4 rounded-lg text-white
-                   w-[min(44rem,calc(100vw-32px))] max-h-[calc(100vh-60px)] overflow-y-auto
-                   flex flex-col gap-3"
-            @contextmenu=${(e: MouseEvent) => e.preventDefault()}
-            @wheel=${(e: WheelEvent) => e.stopPropagation()}
-          >
-            <div class="flex items-baseline gap-2 pe-4">
-              <h2 class="text-base font-semibold">
-                ${translateText("chat.title")}
-              </h2>
-              <span class="truncate text-sm text-gray-400"
-                >${this.recipient?.displayName()}</span
-              >
-              ${this.pending ? null : this.renderAllPhrasesSwitch()}
-            </div>
+        <div
+          class="hud-modal flex max-h-[calc(100dvh/var(--hud-zoom,1)-48px)] w-[min(44rem,calc(100vw/var(--hud-zoom,1)-24px))] flex-col overflow-hidden text-white animate-hud-rise motion-reduce:animate-none"
+          role="dialog"
+          aria-labelledby="quick-chat-title"
+          @contextmenu=${(e: MouseEvent) => e.preventDefault()}
+          @wheel=${(e: WheelEvent) => e.stopPropagation()}
+        >
+          ${hudModalHeader({
+            title: translateText("chat.title"),
+            titleId: "quick-chat-title",
+            subtitle: this.recipient?.displayName(),
+            actions: this.pending ? null : this.renderAllPhrasesSwitch(),
+            onClose: () => this.close(),
+          })}
+          <div class="flex flex-col gap-3 overflow-y-auto p-4">
             ${this.pending ? this.renderPlayerPicker() : this.renderPhrases()}
           </div>
         </div>
@@ -170,25 +167,13 @@ export class ChatModal extends LitElement {
   private renderAllPhrasesSwitch() {
     return html`
       <button
-        class="ms-auto shrink-0 flex items-center gap-2 text-sm text-gray-300 hover:text-white cursor-pointer"
+        class="flex shrink-0 items-center gap-2 rounded-sm text-xs text-white/70 hover:text-white cursor-pointer
+               focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius"
         role="switch"
         aria-checked=${this.showAll}
         @click=${() => (this.showAll = !this.showAll)}
       >
-        ${translateText("chat.all_phrases")}
-        <span
-          class="relative inline-block w-8 h-4.5 rounded-full transition-colors ${this
-            .showAll
-            ? "bg-malibu-blue"
-            : "bg-gray-600"}"
-        >
-          <span
-            class="absolute top-0.5 left-0.5 size-3.5 rounded-full bg-white transition-transform ${this
-              .showAll
-              ? "translate-x-3.5"
-              : ""}"
-          ></span>
-        </span>
+        ${translateText("chat.all_phrases")} ${hudSwitch(this.showAll)}
       </button>
     `;
   }
@@ -197,38 +182,42 @@ export class ChatModal extends LitElement {
     const sections = this.sections();
     const query = this.phraseQuery();
     return html`
-      ${this.showAll
-        ? html`<input
-            class="px-2 py-1.5 h-9 rounded-md bg-gray-800 text-sm outline-none focus:outline-2 focus:outline-malibu-blue"
-            type="text"
-            placeholder=${translateText("chat.search_phrases")}
-            .value=${this.phraseSearch}
-            @input=${(e: Event) =>
-              (this.phraseSearch = (e.target as HTMLInputElement).value)}
-            @keydown=${(e: KeyboardEvent) => {
-              const first = sections[0]?.phrases[0];
-              if (e.key === "Enter" && !e.isComposing && query && first) {
-                this.pickPhrase(first.category, first.phrase);
-              }
-            }}
-          />`
-        : null}
-      ${sections.length === 0
-        ? html`<p class="text-sm text-gray-400">
-            ${translateText("chat.no_phrases")}
-          </p>`
-        : sections.map(
-            ({ id, phrases }) => html`
-              <section>
-                <h3 class="mb-2 text-xs font-medium text-gray-400">
-                  ${translateText(`chat.cat.${id}`)}
-                </h3>
-                <div class="flex flex-wrap gap-2">
-                  ${phrases.map((entry) => this.renderChip(entry))}
-                </div>
-              </section>
-            `,
-          )}
+      ${
+        this.showAll
+          ? html`<input
+              class="h-8 shrink-0 rounded-lg px-3 text-sm text-white bg-white/6 ring-1 ring-inset ring-white/15 outline-none placeholder:text-white/55 focus:ring-aquarius"
+              type="text"
+              placeholder=${translateText("chat.search_phrases")}
+              .value=${this.phraseSearch}
+              @input=${(e: Event) =>
+                (this.phraseSearch = (e.target as HTMLInputElement).value)}
+              @keydown=${(e: KeyboardEvent) => {
+                const first = sections[0]?.phrases[0];
+                if (e.key === "Enter" && !e.isComposing && query && first) {
+                  this.pickPhrase(first.category, first.phrase);
+                }
+              }}
+            />`
+          : null
+      }
+      ${
+        sections.length === 0
+          ? html`<p class="text-sm text-white/70">
+              ${translateText("chat.no_phrases")}
+            </p>`
+          : sections.map(
+              ({ id, phrases }) => html`
+                <section>
+                  <h3 class="mb-2 ${HUD_LABEL}">
+                    ${translateText(`chat.cat.${id}`)}
+                  </h3>
+                  <div class="flex flex-wrap gap-1">
+                    ${phrases.map((entry) => this.renderChip(entry))}
+                  </div>
+                </section>
+              `,
+            )
+      }
     `;
   }
 
@@ -279,8 +268,10 @@ export class ChatModal extends LitElement {
     const full = translateText(`chat.${category}.${phrase.key}`);
     return html`
       <button
-        class="max-w-[15rem] truncate px-3 py-1 rounded-md text-sm text-left
-               bg-gray-800 hover:bg-gray-700 transition-colors cursor-pointer"
+        class="max-w-[15rem] truncate rounded-lg px-3 py-1 text-start text-sm text-white
+               bg-white/8 ring-1 ring-inset ring-white/20 transition-colors hover:bg-white/15 hover:ring-white/35
+               active:bg-malibu-blue cursor-pointer
+               focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius"
         title=${full.replace(PLAYER_PLACEHOLDER, "___")}
         @click=${() => this.pickPhrase(category, phrase)}
       >
@@ -303,7 +294,7 @@ export class ChatModal extends LitElement {
       return text;
     }
     return html`${before}<span
-        class="inline-block w-6 mx-0.5 border-b border-gray-400 align-baseline"
+        class="inline-block w-6 mx-0.5 translate-y-0.5 border-b-[1.5px] border-white/80 align-baseline"
       ></span
       >${after.join(PLAYER_PLACEHOLDER)}`;
   }
@@ -314,11 +305,11 @@ export class ChatModal extends LitElement {
     return html`
       <div class="flex items-center gap-2">
         <button
-          class="px-2 py-1 rounded-md bg-gray-800 hover:bg-gray-700 transition-colors cursor-pointer"
+          class=${HUD_ICON_BUTTON}
           aria-label=${translateText("common.back")}
           @click=${() => (this.pending = null)}
         >
-          ←
+          <of-icon name="back" size="16"></of-icon>
         </button>
         <span class="font-medium">
           ${this.renderWithBlank(
@@ -327,7 +318,7 @@ export class ChatModal extends LitElement {
         </span>
       </div>
       <input
-        class="px-2 py-1.5 h-9 rounded-md bg-gray-800 text-sm outline-none focus:outline-2 focus:outline-malibu-blue"
+        class="h-8 shrink-0 rounded-lg px-3 text-sm text-white bg-white/6 ring-1 ring-inset ring-white/15 outline-none placeholder:text-white/55 focus:ring-aquarius"
         type="text"
         placeholder=${translateText("chat.search")}
         .value=${this.search}
@@ -344,15 +335,16 @@ export class ChatModal extends LitElement {
         ${players.map(
           (player) => html`
             <button
-              class="truncate px-3 py-2 rounded-md text-sm text-left
-                     bg-gray-800 hover:bg-gray-700 transition-colors cursor-pointer"
+              class="flex min-w-0 items-center gap-2 rounded-lg px-3 py-1.5 text-start text-sm
+                     bg-white/6 ring-1 ring-inset ring-white/15 transition-colors hover:bg-white/10 cursor-pointer
+                     focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius"
               @click=${() => this.sendPending(player)}
             >
               <span
-                class="inline-block size-2 rounded-full me-2 align-middle"
+                class="size-2.5 shrink-0 rounded-xs ring-1 ring-black/40"
                 style="background: ${player.territoryColor().toHex()}"
-              ></span
-              >${player.displayName()}
+              ></span>
+              <span class="truncate">${player.displayName()}</span>
             </button>
           `,
         )}

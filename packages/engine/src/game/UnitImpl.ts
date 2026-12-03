@@ -6,7 +6,6 @@ import {
   TerraNullius,
   Tick,
   TrainType,
-  TrajectoryTile,
   TransportShipState,
   UnitType,
   WarshipState,
@@ -18,7 +17,7 @@ import {
 import { maxHealthWithVeterancy } from "@openfront/engine-lib/game/Veterancy";
 import {
   snapshotType,
-  zBytes,
+  zFinite,
   zInt,
   zNum,
   zPlayerRef,
@@ -56,9 +55,6 @@ export class UnitImpl implements Unit {
   private _troops: number;
   // Number of missiles in cooldown, if empty all missiles are ready.
   private _missileTimerQueue: number[] = [];
-  // Last departure tick given to a nuke launched from this silo. Kept apart
-  // from the timer queue, which drops entries as slots reload.
-  private _lastNukeDeparture = -1;
   private _hasTrainStation: boolean = false;
   private _level: number = 1;
   private _targetable: boolean = true;
@@ -181,7 +177,12 @@ export class UnitImpl implements Unit {
           ? this.transportShipState()
           : undefined,
       nukeState:
-        this._nukeState !== undefined ? { ...this._nukeState } : undefined,
+        this._nukeState !== undefined
+          ? {
+              targetedBySam: this._nukeState.targetedBySam,
+              waitTicks: this._nukeState.waitTicks,
+            }
+          : undefined,
       samUpgrade:
         this._samLauncherState?.upgradeStartTick !== undefined
           ? { ...this._samLauncherState }
@@ -521,7 +522,8 @@ export class UnitImpl implements Unit {
     return this._nukeState;
   }
 
-  updateNukeState(update: Partial<NukeState>): void {
+  /** `silent` changes the state without sending a unit update this tick. */
+  updateNukeState(update: Partial<NukeState>, silent = false): void {
     if (this._nukeState === undefined) {
       throw new Error("updateNukeState called on non-nuke unit");
     }
@@ -538,7 +540,7 @@ export class UnitImpl implements Unit {
       waitTicks: merged.waitTicks,
       trajectory: this._nukeState.trajectory,
     };
-    this.mg.addUpdate(this.toUpdate());
+    if (!silent) this.mg.addUpdate(this.toUpdate());
   }
 
   isUnderConstruction(): boolean {
@@ -548,6 +550,9 @@ export class UnitImpl implements Unit {
   setUnderConstruction(underConstruction: boolean): void {
     if (this._underConstruction !== underConstruction) {
       this._underConstruction = underConstruction;
+      // nearbyUnits skips structures under construction, so this flip changes
+      // what a rail plan sees.
+      this.mg.noteStructureChange(this);
       this._owner._myUnitsVersion++; // unitsOwned() weighs under-construction units differently
       this.mg.addUpdate(this.toUpdate());
     }
@@ -564,12 +569,6 @@ export class UnitImpl implements Unit {
   launch(): void {
     this._missileTimerQueue.push(this.mg.ticks());
     this.mg.addUpdate(this.toUpdate());
-  }
-
-  reserveNukeDeparture(): Tick {
-    const departure = Math.max(this._lastNukeDeparture + 1, this.mg.ticks());
-    this._lastNukeDeparture = departure;
-    return departure;
   }
 
   ticksLeftInCooldown(): Tick | undefined {
@@ -617,7 +616,7 @@ export class UnitImpl implements Unit {
     return this._nukeState?.trajectoryIndex ?? 0;
   }
 
-  trajectory(): TrajectoryTile[] {
+  trajectory(): TileRef[] {
     return this._nukeState?.trajectory ?? [];
   }
 
@@ -772,6 +771,19 @@ export class UnitImpl implements Unit {
     this.mg.addUpdate(this.toUpdate());
   }
 
+  placeAtLevel(level: number): void {
+    this._level = level;
+    this._missileTimerQueue = [];
+    if (this._type === UnitType.SAMLauncher) {
+      // No upgrade in progress: dynamicSamRange gives samRange(level).
+      this._samLauncherState = undefined;
+    }
+    // unitCount()/unitsOwned() are level-weighted and memoised on these versions
+    this.mg.bumpUnitsVersion();
+    this._owner._myUnitsVersion++;
+    this.mg.addUpdate(this.toUpdate());
+  }
+
   decreaseLevel(destroyer?: Player): void {
     this._level--;
     if ([UnitType.MissileSilo, UnitType.SAMLauncher].includes(this.type())) {
@@ -841,11 +853,8 @@ export class UnitImpl implements Unit {
         : null,
       nukeState: nuke
         ? {
-            trajectoryTiles: Uint32Array.from(nuke.trajectory, (t) => t.tile),
-            trajectoryTargetable: Uint8Array.from(nuke.trajectory, (t) =>
-              t.targetable ? 1 : 0,
-            ),
-            trajectoryIndex: nuke.trajectoryIndex,
+            trajectoryTiles: Uint32Array.from(nuke.trajectory ?? []),
+            trajectoryIndex: nuke.trajectoryIndex ?? 0,
             targetedBySam: nuke.targetedBySam,
             waitTicks: nuke.waitTicks,
           }
@@ -858,7 +867,6 @@ export class UnitImpl implements Unit {
       lastOwner: w.playerOrNull(this._lastOwner),
       troops: this._troops,
       missileTimerQueue: [...this._missileTimerQueue],
-      lastNukeDeparture: this._lastNukeDeparture,
       hasTrainStation: this._hasTrainStation,
       level: this._level,
       targetable: this._targetable,
@@ -897,10 +905,7 @@ export class UnitImpl implements Unit {
     const nuke = s.nukeState;
     this._nukeState = nuke
       ? {
-          trajectory: Array.from(nuke.trajectoryTiles, (tile, i) => ({
-            tile,
-            targetable: nuke.trajectoryTargetable[i] === 1,
-          })),
+          trajectory: Array.from(nuke.trajectoryTiles),
           trajectoryIndex: nuke.trajectoryIndex,
           targetedBySam: nuke.targetedBySam,
           waitTicks: nuke.waitTicks,
@@ -914,7 +919,6 @@ export class UnitImpl implements Unit {
     this._lastOwner = r.playerOrNull(s.lastOwner) as PlayerImpl | null;
     this._troops = s.troops;
     this._missileTimerQueue = [...s.missileTimerQueue];
-    this._lastNukeDeparture = s.lastNukeDeparture;
     this._hasTrainStation = s.hasTrainStation;
     this._level = s.level;
     this._targetable = s.targetable;
@@ -929,10 +933,16 @@ export class UnitImpl implements Unit {
 
 export const UnitSnapshot = snapshotType({
   name: "Unit",
-  version: 2,
+  version: 3,
   migrations: {
-    // v2 tracks the last nuke departure tick; -1 means none reserved yet.
+    // v2 tracked the last nuke departure tick; -1 means none reserved yet.
     1: (d) => ({ ...d, lastNukeDeparture: -1 }),
+    // v3 drops it: a send now leaves its silo as one salvo (NukeSalvo.ts).
+    2: (d) => {
+      const rest = { ...d };
+      delete rest.lastNukeDeparture;
+      return rest;
+    },
   },
   schema: z.object({
     id: zInt(),
@@ -946,7 +956,7 @@ export const UnitSnapshot = snapshotType({
     targetUnit: zRef().nullable(),
     health: z.bigint(),
     transportShipState: z
-      .object({ isRetreating: z.boolean(), troops: zNum() })
+      .object({ isRetreating: z.boolean(), troops: zFinite() })
       .nullable(),
     warshipState: z
       .object({
@@ -962,7 +972,6 @@ export const UnitSnapshot = snapshotType({
     nukeState: z
       .object({
         trajectoryTiles: zTiles(),
-        trajectoryTargetable: zBytes(),
         trajectoryIndex: zInt(),
         targetedBySam: z.boolean(),
         waitTicks: zInt(),
@@ -974,9 +983,8 @@ export const UnitSnapshot = snapshotType({
     lastSetSafeFromPirates: zInt(),
     underConstruction: z.boolean(),
     lastOwner: zPlayerRef().nullable(),
-    troops: zNum(),
+    troops: zFinite(),
     missileTimerQueue: z.array(zInt()),
-    lastNukeDeparture: zInt(),
     hasTrainStation: z.boolean(),
     level: zInt(),
     targetable: z.boolean(),

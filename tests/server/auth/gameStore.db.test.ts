@@ -12,7 +12,6 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadGameRecord, saveGameRecord } from "../../../src/server/GameStore";
-import { googleUser } from "../../util/TestUsers";
 import {
   leaderboard,
   profileForClient,
@@ -20,6 +19,7 @@ import {
   rankedPage,
   statsForUser,
 } from "../../../src/server/stats/queries";
+import { googleUser } from "../../util/TestUsers";
 import { sampleRecord } from "../GameStore.fixture";
 
 // Runs only when TEST_DATABASE_URL is set. The test database is migrated first.

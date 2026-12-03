@@ -1,5 +1,5 @@
-import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
 import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
+import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
@@ -22,21 +22,19 @@ import {
   renderDuration,
   translateText,
 } from "../client/Utils";
+import { BaseModal } from "./components/BaseModal";
+import { renderGlobeLoader } from "./components/ConquestGlobe";
+import { GameStartAlertController } from "./components/GameStartAlertController";
+import { LobbyCardIconTag, lobbyCard } from "./components/LobbyCard";
+import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
+import { openReplayViewer } from "./replay/ReplayEntry";
+import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
-import { normaliseMapKey } from "./Utils";
-import { findVersionedShell } from "./VersionedReplay";
-import { BaseModal } from "./components/BaseModal";
-import { renderGlobeLoader } from "./components/ConquestGlobe";
-import "./components/CopyButton";
-import { GameStartAlertController } from "./components/GameStartAlertController";
-import { LobbyCardIconTag, lobbyCard } from "./components/LobbyCard";
 import "./components/LobbyPlayerView";
-import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
-import { openReplayViewer } from "./replay/ReplayEntry";
 import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
   disabledUnitsTable,
@@ -46,6 +44,8 @@ import {
   notableDisabledUnits,
   notableLobbySettings,
 } from "./utilities/LobbySettingsSummary";
+import { normaliseMapKey } from "./Utils";
+import { findVersionedShell } from "./VersionedReplay";
 
 @customElement("join-lobby-modal")
 export class JoinLobbyModal extends BaseModal {
@@ -228,35 +228,41 @@ export class JoinLobbyModal extends BaseModal {
     return html`
       <div class="lobby-experience flex flex-col h-full">
         <div class="flex-1 custom-scrollbar p-6 space-y-4 mr-1">
-          ${this.isConnecting
-            ? html`
-                ${renderGlobeLoader(translateText("public_lobby.connecting"))}
-              `
-            : html`
-                ${this.gameConfig ? this.renderGameConfig() : html``}
-                ${this.players.length > 0
-                  ? html`
-                      <lobby-player-view
-                        class="mt-6"
-                        .tableLayout=${true}
-                        .gameMode=${this.gameConfig?.gameMode ?? GameMode.FFA}
-                        .clients=${this.players}
-                        .fillerClientIDs=${this.fillerClientIDs}
-                        .lobbyCreatorClientID=${hostClientID}
-                        .currentClientID=${this.currentClientID}
-                        .anonymizeNames=${this.gameConfig?.anonymizeNames ??
-                        false}
-                        .teamCount=${this.gameConfig?.playerTeams ?? 2}
-                        .isPublicGame=${this.gameConfig?.gameType ===
-                        GameType.Public}
-                        .nationCount=${nationsConfigToSlider(
-                          this.gameConfig?.nations ?? "default",
-                          this.nationCount,
-                        )}
-                      ></lobby-player-view>
-                    `
-                  : ""}
-              `}
+          ${
+            this.isConnecting
+              ? html`
+                  ${renderGlobeLoader(translateText("public_lobby.connecting"))}
+                `
+              : html`
+                  ${this.gameConfig ? this.renderGameConfig() : html``}
+                  ${
+                    this.players.length > 0
+                      ? html`
+                          <lobby-player-view
+                            class="mt-6"
+                            .tableLayout=${true}
+                            .gameMode=${this.gameConfig?.gameMode ?? GameMode.FFA}
+                            .clients=${this.players}
+                            .fillerClientIDs=${this.fillerClientIDs}
+                            .lobbyCreatorClientID=${hostClientID}
+                            .currentClientID=${this.currentClientID}
+                            .anonymizeNames=${
+                              this.gameConfig?.anonymizeNames ?? false
+                            }
+                            .teamCount=${this.gameConfig?.playerTeams ?? 2}
+                            .isPublicGame=${
+                              this.gameConfig?.gameType === GameType.Public
+                            }
+                            .nationCount=${nationsConfigToSlider(
+                              this.gameConfig?.nations ?? "default",
+                              this.nationCount,
+                            )}
+                          ></lobby-player-view>
+                        `
+                      : ""
+                  }
+                `
+          }
         </div>
 
         ${html`
@@ -273,32 +279,35 @@ export class JoinLobbyModal extends BaseModal {
                 >
                 <span
                   data-test-lobby-status
-                  class="text-sm font-bold tabular-nums ${secondsRemaining !==
-                    null && secondsRemaining > 0
-                    ? "text-amber-300"
-                    : "text-white"}"
+                  class="text-sm font-bold tabular-nums ${
+                    secondsRemaining !== null && secondsRemaining > 0
+                      ? "text-amber-300"
+                      : "text-white"
+                  }"
                   >${statusLabel}</span
                 >
               </div>
               ${this.renderSpectateToggle()}
-              ${maxPlayers > 0
-                ? html`
-                    <div
-                      class="flex items-center gap-2 text-white/80 text-xs font-bold uppercase tracking-widest"
-                    >
-                      <span>${playerCount}/${maxPlayers}</span>
-                      <svg
-                        class="w-4 h-4 text-white"
-                        fill="currentColor"
-                        viewBox="0 0 20 20"
+              ${
+                maxPlayers > 0
+                  ? html`
+                      <div
+                        class="flex items-center gap-2 text-white/80 text-xs font-bold uppercase tracking-widest"
                       >
-                        <path
-                          d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.972 0 004 15v3H1v-3a3 3 0 013.75-2.906z"
-                        ></path>
-                      </svg>
-                    </div>
-                  `
-                : html``}
+                        <span>${playerCount}/${maxPlayers}</span>
+                        <svg
+                          class="w-4 h-4 text-white"
+                          fill="currentColor"
+                          viewBox="0 0 20 20"
+                        >
+                          <path
+                            d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.972 0 004 15v3H1v-3a3 3 0 013.75-2.906z"
+                          ></path>
+                        </svg>
+                      </div>
+                    `
+                  : html``
+              }
             </div>
           </div>
         `}
@@ -469,7 +478,7 @@ export class JoinLobbyModal extends BaseModal {
       this.startTrackingLobby(lobbyId, lobbyInfo);
       // If opened with lobbyId but no lobbyInfo (URL join case), auto-join the lobby
       if (!lobbyInfo) {
-        this.handleUrlJoin(lobbyId, args?.spectate === true);
+        void this.handleUrlJoin(lobbyId, args?.spectate === true);
       }
     }
   }
@@ -685,7 +694,7 @@ export class JoinLobbyModal extends BaseModal {
       const mapChanged = this.gameConfig?.gameMap !== lobby.gameConfig.gameMap;
       this.gameConfig = lobby.gameConfig;
       if (mapChanged) {
-        this.loadNationCount();
+        void this.loadNationCount();
       }
     }
 
@@ -958,6 +967,7 @@ export class JoinLobbyModal extends BaseModal {
           } as JoinLobbyEvent,
           bubbles: true,
           composed: true,
+          cancelable: true,
         }),
       );
 
@@ -1029,6 +1039,7 @@ export class JoinLobbyModal extends BaseModal {
         } as JoinLobbyEvent,
         bubbles: true,
         composed: true,
+        cancelable: true,
       }),
     );
     return "success";

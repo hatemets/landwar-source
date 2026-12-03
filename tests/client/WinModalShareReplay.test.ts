@@ -40,6 +40,7 @@ function makeGame(opts: {
     updatesSinceLastTick: () => ({ [GameUpdateType.Win]: [winUpdate] }),
     playerByClientID: () => undefined,
     config: () => ({
+      isReplay: () => false,
       gameConfig: () => ({
         rankedType: undefined,
         gameType: opts.gameType ?? GameType.Public,
@@ -107,10 +108,10 @@ describe("WinModal share replay", () => {
     );
   });
 
-  it("keeps match_ended tracking alongside the share event", async () => {
+  it("keeps per-player match end tracking alongside the share event", async () => {
     await setup(makeGame({ winner: ["team", "Blue"] }));
     expect(track).toHaveBeenCalledWith(
-      "match_ended",
+      "player_match_ended",
       expect.objectContaining({ result: "win" }),
     );
   });

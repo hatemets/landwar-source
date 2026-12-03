@@ -11,8 +11,10 @@ import { Controller } from "../../Controller";
 import { showInGameAlert, showInGameConfirm } from "../../InGameModal";
 import { TogglePauseIntentEvent } from "../../InputHandler";
 import { PauseGameIntentEvent, SendWinnerEvent } from "../../Transport";
-import { homeHref, showToast, translateText } from "../../Utils";
+import { shareGame } from "../../utilities/ShareGame";
+import { exitGame, showToast, translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { LeaderboardVisibleEvent } from "./GameLeftSidebar";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
 import { ShowReplayPanelEvent } from "./ReplayPanel";
 import { ShowSettingsModalEvent } from "./SettingsModal";
@@ -23,6 +25,7 @@ const pauseIcon = assetUrl("images/PauseIconWhite.svg");
 const playIcon = assetUrl("images/PlayIconWhite.svg");
 const newLobbyIcon = assetUrl("images/ReplayRegularIconWhite.svg");
 const settingsIcon = assetUrl("images/SettingIconWhite.svg");
+const shareIcon = assetUrl("images/ShareIconWhite.svg");
 const fullscreenIcon = assetUrl("images/FullscreenIconWhite.svg");
 const exitFullscreenIcon = assetUrl("images/ExitFullscreenIconWhite.svg");
 
@@ -54,6 +57,8 @@ export class GameRightSidebar extends LitElement implements Controller {
   @state()
   private timer: number = 0;
 
+  @state()
+  private leaderboardOpen: boolean = false;
   private hasWinner = false;
   private isLobbyCreator = false;
   private isPrivateLobby = false;
@@ -65,11 +70,10 @@ export class GameRightSidebar extends LitElement implements Controller {
   private immunityBarVisible = false;
 
   createRenderRoot() {
-    // Stack the timer bar + doomsday-clock readout, centers aligned (the narrower
-    // one sits centered under the wider one).
+    // Stack the timer bar + mode readouts flush against the right screen edge.
     this.style.display = "flex";
     this.style.flexDirection = "column";
-    this.style.alignItems = "center";
+    this.style.alignItems = "flex-end";
     this.style.gap = "6px";
     return this;
   }
@@ -82,6 +86,8 @@ export class GameRightSidebar extends LitElement implements Controller {
       this.game?.config()?.gameConfig()?.gameType === GameType.Private;
     this._isVisible = true;
     this.hasShownOneMinuteWarning = false;
+    // LocalServer opens a resumed game paused.
+    this.isPaused = this.game.resumedFromSave();
 
     this.eventBus.on(SpawnBarVisibleEvent, (e) => {
       this.spawnBarVisible = e.visible;
@@ -90,6 +96,10 @@ export class GameRightSidebar extends LitElement implements Controller {
     this.eventBus.on(ImmunityBarVisibleEvent, (e) => {
       this.immunityBarVisible = e.visible;
       this.updateParentOffset();
+    });
+
+    this.eventBus.on(LeaderboardVisibleEvent, (e) => {
+      this.leaderboardOpen = e.visible;
     });
 
     this.eventBus.on(SendWinnerEvent, () => {
@@ -197,7 +207,7 @@ export class GameRightSidebar extends LitElement implements Controller {
       (this.spawnBarVisible ? 7 : 0) + (this.immunityBarVisible ? 7 : 0);
     const parent = this.parentElement as HTMLElement;
     if (parent) {
-      parent.style.marginTop = `${offset}px`;
+      parent.style.marginTop = `calc(${offset}px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))`;
     }
   }
 
@@ -264,13 +274,42 @@ export class GameRightSidebar extends LitElement implements Controller {
       if (!isConfirmed) return;
     }
     // redirect to the home page
-    window.location.href = homeHref();
+    exitGame();
   }
 
   private onSettingsButtonClick() {
     this.eventBus.emit(
       new ShowSettingsModalEvent(true, this._isSinglePlayer, this.isPaused),
     );
+  }
+
+  private isShareable(): boolean {
+    const isReplay = this.game?.config?.()?.isReplay?.();
+    const gameType = this.game?.config?.()?.gameConfig?.()?.gameType;
+    return (
+      Boolean(this.game?.gameID?.()) &&
+      gameType !== GameType.Singleplayer &&
+      !isReplay
+    );
+  }
+
+  private async onShareButtonClick(e?: Event) {
+    if (e && (e as MouseEvent).detail !== 0) {
+      (e.currentTarget as HTMLElement | null)?.blur();
+    }
+    await shareGame(this.game?.gameID?.());
+  }
+
+  private onShareButtonKeyDown(e: KeyboardEvent) {
+    if (e.code === "Space" || e.key === " " || e.key === "Enter") {
+      e.stopPropagation();
+    }
+  }
+
+  private onShareButtonKeyUp(e: KeyboardEvent) {
+    if (e.code === "Space" || e.key === " " || e.key === "Enter") {
+      e.stopPropagation();
+    }
   }
 
   private onFullscreenButtonClick() {
@@ -347,54 +386,88 @@ export class GameRightSidebar extends LitElement implements Controller {
           }
         }
       </style>
-      <aside
-        class=${`w-fit flex flex-row items-center gap-3 py-2 px-3 bg-gray-900/90 rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
-          this._isVisible ? "translate-x-0" : "translate-x-full"
-        }`}
-        @contextmenu=${(e: Event) => e.preventDefault()}
-      >
-        <!-- In-game time -->
-        <div data-game-timer class=${timerClass}>
-          ${this.secondsToHms(this.timer)}
-        </div>
+      <!-- Below lg the timer and the compact Overtime bar share a column the
+           timer box's width, so the bar hangs flush under the timer at its
+           width whatever else the sidebar shows. From lg up the column
+           dissolves (contents) and the panel moves under the doomsday clock. -->
+      <div class="flex flex-col lg:contents">
+        <aside
+          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 bg-gray-900/90 rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
+            this._isVisible ? "translate-x-0" : "translate-x-full"
+          }`}
+          @contextmenu=${(e: Event) => e.preventDefault()}
+        >
+          <!-- In-game time -->
+          <div data-game-timer class=${timerClass}>
+            ${this.secondsToHms(this.timer)}
+          </div>
 
-        <!-- Buttons -->
-        ${this.maybeRenderReplayButtons()}
+          <!-- Buttons -->
+          ${this.maybeRenderReplayButtons()}
 
-        <div class="cursor-pointer" @click=${this.onSettingsButtonClick}>
-          <img src=${settingsIcon} alt="settings" width="20" height="20" />
-        </div>
+          <div class="cursor-pointer" @click=${this.onSettingsButtonClick}>
+            <img src=${settingsIcon} alt="settings" width="20" height="20" />
+          </div>
 
-        ${document.fullscreenEnabled
-          ? html`<div
-              class="cursor-pointer"
-              @click=${this.onFullscreenButtonClick}
-            >
-              <img
-                src=${this.isFullscreen ? exitFullscreenIcon : fullscreenIcon}
-                alt=${this.isFullscreen
-                  ? translateText("fullscreen.exit")
-                  : translateText("fullscreen.enter")}
-                width="20"
-                height="20"
-              />
-            </div>`
-          : ""}
+          ${
+            this.isShareable()
+              ? html`<button
+                  type="button"
+                  class="cursor-pointer bg-transparent border-0 p-0 flex items-center justify-center text-white"
+                  @mousedown=${(e: MouseEvent) => e.preventDefault()}
+                  @click=${this.onShareButtonClick}
+                  @keydown=${this.onShareButtonKeyDown}
+                  @keyup=${this.onShareButtonKeyUp}
+                  title=${translateText("game_right_sidebar.share_link")}
+                  aria-label=${translateText("game_right_sidebar.share_link")}
+                >
+                  <img
+                    src=${shareIcon}
+                    alt=""
+                    aria-hidden="true"
+                    width="20"
+                    height="20"
+                  />
+                </button>`
+              : ""
+          }
+          ${
+            document.fullscreenEnabled
+              ? html`<div
+                  class="cursor-pointer"
+                  @click=${this.onFullscreenButtonClick}
+                >
+                  <img
+                    src=${this.isFullscreen ? exitFullscreenIcon : fullscreenIcon}
+                    alt=${
+                      this.isFullscreen
+                        ? translateText("fullscreen.exit")
+                        : translateText("fullscreen.enter")
+                    }
+                    width="20"
+                    height="20"
+                  />
+                </div>`
+              : ""
+          }
 
-        <div class="cursor-pointer" @click=${this.onExitButtonClick}>
-          <img src=${exitIcon} alt="exit" width="20" height="20" />
-        </div>
-      </aside>
+          <div class="cursor-pointer" @click=${this.onExitButtonClick}>
+            <img src=${exitIcon} alt="exit" width="20" height="20" />
+          </div>
+        </aside>
+        <overtime-panel
+          class="lg:order-1"
+          .game=${this.game}
+          .hasWinner=${this.hasWinner}
+          .refreshKey=${this.timer}
+          .leaderboardOpen=${this.leaderboardOpen}
+        ></overtime-panel>
+      </div>
       <doomsday-clock-panel
         .game=${this.game}
         .hasWinner=${this.hasWinner}
         .refreshKey=${this.timer}
       ></doomsday-clock-panel>
-      <overtime-panel
-        .game=${this.game}
-        .hasWinner=${this.hasWinner}
-        .refreshKey=${this.timer}
-      ></overtime-panel>
     `;
   }
 
@@ -409,48 +482,54 @@ export class GameRightSidebar extends LitElement implements Controller {
     const showNewLobbyButton = this.isLobbyCreator && this.isPrivateLobby;
 
     return html`
-      ${isReplayOrSingleplayer
-        ? html`
-            <div class="cursor-pointer" @click=${this.toggleReplayPanel}>
-              <img
-                src=${FastForwardIconSolid}
-                alt="replay"
-                width="20"
-                height="20"
-              />
-            </div>
-          `
-        : ""}
-      ${showPauseButton
-        ? html`
-            <div class="cursor-pointer" @click=${this.onPauseButtonClick}>
-              <img
-                src=${this.isPaused ? playIcon : pauseIcon}
-                alt="play/pause"
-                width="20"
-                height="20"
-              />
-            </div>
-          `
-        : ""}
-      ${showNewLobbyButton
-        ? html`
-            <div
-              class="cursor-pointer ${this.newLobbyRequested
-                ? "opacity-50 pointer-events-none"
-                : ""}"
-              @click=${this.onNewLobbyButtonClick}
-              title=${translateText("win_modal.new_lobby")}
-            >
-              <img
-                src=${newLobbyIcon}
-                alt=${translateText("win_modal.new_lobby")}
-                width="20"
-                height="20"
-              />
-            </div>
-          `
-        : ""}
+      ${
+        isReplayOrSingleplayer
+          ? html`
+              <div class="cursor-pointer" @click=${this.toggleReplayPanel}>
+                <img
+                  src=${FastForwardIconSolid}
+                  alt="replay"
+                  width="20"
+                  height="20"
+                />
+              </div>
+            `
+          : ""
+      }
+      ${
+        showPauseButton
+          ? html`
+              <div class="cursor-pointer" @click=${this.onPauseButtonClick}>
+                <img
+                  src=${this.isPaused ? playIcon : pauseIcon}
+                  alt="play/pause"
+                  width="20"
+                  height="20"
+                />
+              </div>
+            `
+          : ""
+      }
+      ${
+        showNewLobbyButton
+          ? html`
+              <div
+                class="cursor-pointer ${
+                  this.newLobbyRequested ? "opacity-50 pointer-events-none" : ""
+                }"
+                @click=${this.onNewLobbyButtonClick}
+                title=${translateText("win_modal.new_lobby")}
+              >
+                <img
+                  src=${newLobbyIcon}
+                  alt=${translateText("win_modal.new_lobby")}
+                  width="20"
+                  height="20"
+                />
+              </div>
+            `
+          : ""
+      }
     `;
   }
 }

@@ -23,9 +23,13 @@ import {
   type GameUpdateViewData,
 } from "@openfront/engine-api/game/GameUpdates";
 import { computeAllianceClusters } from "../render/frame/derive/AllianceClusters";
-import { extractNukeTelegraphs } from "../render/frame/derive/NukeTelegraphs";
+import {
+  classifyOwner,
+  extractNukeTelegraphs,
+} from "../render/frame/derive/NukeTelegraphs";
 import { computePlayerStatus } from "../render/frame/derive/PlayerStatus";
 import { buildRelationMatrix } from "../render/frame/derive/RelationMatrix";
+import { NukeSalvoTracker } from "../render/frame/NukeSalvos";
 import { RailroadCache } from "../render/frame/RailroadCache";
 import { SpiralTrails, type SpiralParams } from "../render/frame/SpiralTrails";
 import { TrailManager } from "../render/frame/TrailManager";
@@ -38,7 +42,7 @@ import type {
   PlayerStatic,
   UnitState,
 } from "../render/types";
-import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types/UnitType";
+import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types";
 import type {
   RailroadEvent,
   ReplayAppend,
@@ -61,6 +65,8 @@ export class ReplayFrameBuilder {
   private readonly trails: TrailManager;
   /** Helix ribbons for players whose nukeTrail cosmetic is a spiral. */
   private readonly spirals: SpiralTrails;
+  /** Groups each send's nukes into one drawn salvo per silo. */
+  private readonly salvos = new NukeSalvoTracker();
   private readonly railroads: RailroadCache;
   /** Last tick whose railroad events were applied (-1: none). */
   private railroadTick = -1;
@@ -104,6 +110,7 @@ export class ReplayFrameBuilder {
     this.frame = {
       tick: 0,
       inSpawnPhase: true,
+      namesSnap: false,
       tileState: new Uint16Array(w * h),
       trailState: this.trails.getTrailState(),
       spiralRibbons: this.spirals.getRibbons(),
@@ -123,6 +130,7 @@ export class ReplayFrameBuilder {
       relationsDirty: false,
       allianceClusters: new Map(),
       nukeTelegraphs: [],
+      salvoCards: this.salvos.cards,
       attackRings: [],
       structuresDirty: false,
     };
@@ -163,6 +171,7 @@ export class ReplayFrameBuilder {
 
   /** The frame a seek landed on: full upload, no FX, trails restarted. */
   seek(f: ReplayFrame): FrameData {
+    this.salvos.reset();
     this.trails.reset();
     this.spirals.reset();
     this.trailUnits.clear();
@@ -195,11 +204,18 @@ export class ReplayFrameBuilder {
     fd.tick = f.tick;
     const spawnEnd = this.header.spawnPhaseEnd;
     fd.inSpawnPhase = spawnEnd === null || f.tick < spawnEnd.tick;
+    fd.namesSnap = spawnEnd !== null && f.tick === spawnEnd.tick;
     fd.tileState = f.tileState;
     fd.units = f.units;
     fd.players = this.showEmojis() ? f.players : withoutEmojis(f.players);
     this.populateNames(f);
 
+    // Salvos first: they flag the followers the trails and passes skip.
+    this.salvos.update(f.units, f.tick, performance.now());
+    for (const [from, to] of this.salvos.handoffs) {
+      this.trails.transfer(from, to);
+      this.spirals.transfer(from, to);
+    }
     this.updateTrails(f.units);
     fd.trailDirtyRowMin = this.trails.dirtyRowMin;
     fd.trailDirtyRowMax = this.trails.dirtyRowMax;
@@ -211,7 +227,14 @@ export class ReplayFrameBuilder {
     ev.conquestEvents.length = 0; // local player only
     ev.bonusEvents.length = 0;
     if (withEvents) {
-      ev.deadUnits.push(...(this.deadUnits.get(f.tick) ?? []));
+      // A salvo's nukes die together at one spot: one FX per spot and kind.
+      const seen = new Set<string>();
+      for (const d of this.deadUnits.get(f.tick) ?? []) {
+        const key = `${d.unitType}|${d.pos}|${d.reachedTarget}|${d.ownerSmallID}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        ev.deadUnits.push(d);
+      }
       ev.bonusEvents.push(...this.bonusEvents(f));
     }
 
@@ -240,6 +263,14 @@ export class ReplayFrameBuilder {
       this.deliveredPlans(f),
       f.tick,
     );
+    for (const card of this.salvos.cards) {
+      card.relation = classifyOwner(
+        card.ownerID,
+        0,
+        fd.relationMatrix,
+        fd.relationSize,
+      );
+    }
     fd.attackRings = []; // local player only
     fd.structuresDirty = this.structuresChanged(f.units);
   }
@@ -250,6 +281,7 @@ export class ReplayFrameBuilder {
     const current = new Map<number, UnitState>();
     for (const u of units.values()) {
       if (!u.isActive || !TRAIL_TYPES.has(u.unitType)) continue;
+      if (u.salvoHidden) continue;
       tracked.push(u.id);
       current.set(u.id, u);
     }

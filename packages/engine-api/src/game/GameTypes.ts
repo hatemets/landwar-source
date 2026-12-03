@@ -2,6 +2,7 @@ import { AllPlayersStats, ClientID } from "../Schemas";
 
 import { TileRef } from "./GameMap";
 import { GameUpdate, GameUpdateType } from "./GameUpdates";
+import { GameMapType, maps, type MapInfo } from "./Maps.gen";
 
 function isEnumValue<T extends Record<string, string | number>>(
   enumObj: T,
@@ -34,8 +35,8 @@ export type TransportShipState = {
 };
 
 export type NukeState = {
-  trajectory: TrajectoryTile[];
-  trajectoryIndex: number;
+  trajectory?: TileRef[];
+  trajectoryIndex?: number;
   targetedBySam: boolean;
   waitTicks: number;
 };
@@ -119,6 +120,24 @@ export {
   type SpecialModifierKey,
 } from "./Maps.gen";
 
+/**
+ * The map of a game whose map files came with its start (a scenario's own
+ * terrain) rather than from resources/maps. It is not a stock map: it is not
+ * in `GameMapType` or `maps`, so nothing lists, picks or fetches it, and the
+ * engine accepts any files for it. A snapshot still refuses to restore onto
+ * files other than the ones it was taken on.
+ */
+export const CustomGameMap = "Custom" as const;
+
+/** A game's map: a stock map, or `CustomGameMap`. */
+export type GameMapId = GameMapType | typeof CustomGameMap;
+
+/**
+ * The maps players can pick or be dealt: everything but `hidden` ones (the
+ * tutorial map), which only code that names them starts.
+ */
+export const listedMaps: readonly MapInfo[] = maps.filter((m) => !m.hidden);
+
 export enum GameType {
   Singleplayer = "Singleplayer",
   Public = "Public",
@@ -181,7 +200,7 @@ export interface PublicGameModifiers {
 
 // Largest bulk-purchase amount an intent may carry (mirrored by the intent
 // schemas' max). Also the length of BuildableUnit.upgradeCosts.
-export const MAX_UPGRADE_AMOUNT = 50;
+export const MAX_UPGRADE_AMOUNT = 500;
 
 // Hard cap on levels one max_upgrade intent buys. It only binds when upgrades
 // are free (infinite gold), where "max" has no end.
@@ -278,11 +297,6 @@ export type PlayerBuildableUnitType = (typeof PlayerBuildable.types)[number];
 
 // Niche units: a new game has them off unless its creator turns them on.
 export const OFF_BY_DEFAULT_UNITS: readonly UnitType[] = [UnitType.Reactor];
-
-export type TrajectoryTile = {
-  tile: TileRef;
-  targetable: boolean;
-};
 
 export enum Relation {
   Hostile = 0,
@@ -420,6 +434,12 @@ export function maxBulkAmount(bu: BuildableUnit, gold: Gold): number {
   return max;
 }
 
+// Nukes sent in bulk (build_unit `amount`): each send flies as one salvo
+// per silo. MIRVs always go one at a time.
+export function isStackableNukeType(type: UnitType): boolean {
+  return type === UnitType.AtomBomb || type === UnitType.HydrogenBomb;
+}
+
 // Fixed mid-ladder steps for the bulk menus. Bombs come in smaller batches
 // than structure upgrades — x2 is the standard play against a single SAM.
 export const NUKE_BULK_STEPS: readonly number[] = [2, 5];
@@ -441,12 +461,20 @@ export interface PlayerBorderTiles {
  * the same per-player stats the end-of-game record carries, and in FFA from
  * who went out before them. Built by the engine's humanStatsSnapshot().
  */
-export interface HumanStatsSnapshot {
-  // The tick the snapshot was taken at.
-  tick: number;
+export interface HumanStatsSnapshot extends HumanDisconnects {
   // Every human's stats, keyed by clientID: the object the archived record
   // carries per player (players who never spawned have none).
   stats: AllPlayersStats;
+}
+
+/**
+ * Just the snapshot's tick and who is disconnected, without the stats: what
+ * the client needs at the end of the game, where it has the stats from the
+ * Win update already. Built by the engine's humanDisconnects().
+ */
+export interface HumanDisconnects {
+  // The tick the snapshot was taken at.
+  tick: number;
   // Humans whose connection is currently marked lost: clientID -> the tick
   // it was. The API reads a player who never came back as having left then.
   disconnectedAt: Record<ClientID, number>;

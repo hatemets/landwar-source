@@ -13,18 +13,18 @@ import "./components/baseComponents/stats/PlayerStatsTree";
 import { BaseModal } from "./components/BaseModal";
 import "./components/PlayerName";
 import "./components/ProfileShare";
+import { menuIcon } from "./components/ui/MenuIcon";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { usernameText } from "./components/ui/UsernameText";
-import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import "./GameStatsModal";
 import "./LeaderboardModal";
+import { verifiedBadge } from "./components/ui/VerifiedBadge";
 import { modalRouter } from "./ModalRouter";
 import {
   parsePlayerProfilePath,
   playerProfileUrl,
 } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
-import { menuIcon } from "./components/ui/MenuIcon";
 
 export { playerProfileUrl };
 
@@ -73,9 +73,11 @@ export class PlayerProfileModal extends BaseModal {
             class="field-modal-title break-words hyphens-auto min-w-0 inline-flex items-center gap-2"
           >
             ${usernameText(this.username)}
-            ${isVerifiedUsername(this.username)
-              ? verifiedBadge("w-5 h-5")
-              : nothing}
+            ${
+              isVerifiedUsername(this.username)
+                ? verifiedBadge("w-5 h-5")
+                : nothing
+            }
           </span>`
         : undefined,
       onBack: () => this.back(),
@@ -126,9 +128,11 @@ export class PlayerProfileModal extends BaseModal {
     return html`
       <player-game-history-view
         .publicId=${publicId}
-        .cachedState=${this.gameHistoryCache?.publicId === publicId
-          ? this.gameHistoryCache
-          : null}
+        .cachedState=${
+          this.gameHistoryCache?.publicId === publicId
+            ? this.gameHistoryCache
+            : null
+        }
         @history-updated=${(e: CustomEvent<PlayerGameHistoryCache>) => {
           this.gameHistoryCache = e.detail;
         }}
@@ -197,14 +201,16 @@ export class PlayerProfileModal extends BaseModal {
         <p class="mt-2 max-w-md text-sm text-white/60">
           ${translateText("player_profile.not_found_body")}
         </p>
-        ${this.openedLink === null
-          ? nothing
-          : html`<p
-              class="mt-3 break-all font-mono text-xs text-white/35"
-              data-opened-link
-            >
-              ${this.openedLink}
-            </p>`}
+        ${
+          this.openedLink === null
+            ? nothing
+            : html`<p
+                class="mt-3 break-all font-mono text-xs text-white/35"
+                data-opened-link
+              >
+                ${this.openedLink}
+              </p>`
+        }
         <!-- Side by side where there's room, stacked on a phone. -->
         <div
           class="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center"

@@ -6,6 +6,7 @@ import {
 import z from "zod";
 import { registeredSite } from "./ClusterCheckin";
 import { db } from "./db";
+import { deploymentLastActiveAt } from "./DeploymentActivity";
 import { saveGameRecord } from "./GameStore";
 import { logger } from "./Logger";
 import { ServerEnv } from "./ServerEnv";
@@ -43,5 +44,6 @@ export function finalizeGameRecord(
     subdomain: ServerEnv.subdomain(),
     domain: ServerEnv.domain(),
     site: registeredSite(),
+    lastActiveAt: deploymentLastActiveAt(clientRecord.info.lobbyCreatedAt),
   };
 }

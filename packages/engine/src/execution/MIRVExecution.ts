@@ -6,6 +6,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
+  SnapshotError,
   zInt,
   zNum,
   zPlayerRef,
@@ -37,6 +38,12 @@ import type {
 import { DistanceBasedBezierCurve } from "../utilities/Line";
 import { NukeExecution } from "./NukeExecution";
 
+// Nothing changes these after construction, so a snapshot must hold them as
+// they are: they size the overlap grid restore builds.
+const RANGE = 1500;
+const MINIMUM_SPREAD = 55;
+const WARHEAD_COUNT = 350;
+
 export class MirvExecution implements Execution {
   private active = true;
 
@@ -44,10 +51,10 @@ export class MirvExecution implements Execution {
 
   private nuke: Unit | null = null;
 
-  private range = 1500;
+  private range = RANGE;
   private rangeSquared = this.range * this.range;
-  private minimumSpread = 55;
-  private warheadCount = 350;
+  private minimumSpread = MINIMUM_SPREAD;
+  private warheadCount = WARHEAD_COUNT;
 
   private static readonly MATH_SCALE = 100;
   private static readonly longFlightMult = 14;
@@ -56,6 +63,10 @@ export class MirvExecution implements Execution {
 
   private baseX: number;
   private baseY: number;
+  private minX: number;
+  private maxX: number;
+  private minY: number;
+  private maxY: number;
 
   private random: PseudoRandom;
 
@@ -69,6 +80,12 @@ export class MirvExecution implements Execution {
   private spawnTile: TileRef;
 
   private speed: number = -1;
+
+  private static readonly SATURATION_THRESHOLD = 1500;
+  private consecutiveOverlapFailures = 0;
+  private spatialGrid: Int32Array = new Int32Array(0);
+  private gridWidth: number =
+    Math.ceil((this.range * 2) / this.minimumSpread) + 2;
 
   private stagedTargets: TileRef[] = [];
   private warheadsSpawned = false;
@@ -85,7 +102,13 @@ export class MirvExecution implements Execution {
     this.targetPlayer = this.mg.owner(this.dst);
     this.baseX = this.mg.x(this.dst);
     this.baseY = this.mg.y(this.dst);
+    this.gridWidth = Math.ceil((this.range * 2) / this.minimumSpread) + 2;
+    this.minX = Math.max(0, this.baseX - this.range);
+    this.maxX = Math.min(this.mg.width() - 1, this.baseX + this.range);
+    this.minY = Math.max(0, this.baseY - this.range);
+    this.maxY = Math.min(this.mg.height() - 1, this.baseY + this.range);
     this.stagedTargets = [this.dst];
+    this.spatialGrid = this.buildOverlapGrid(this.stagedTargets);
   }
 
   tick(ticks: number): void {
@@ -146,7 +169,7 @@ export class MirvExecution implements Execution {
       if (this.targetPlayer.isPlayer()) {
         this.mg.displayIncomingUnit(
           this.nuke.id(),
-          "events_display.mirv_inbound",
+          "events_display.mirv_inbound_alarm",
           MessageType.MIRV_INBOUND,
           this.targetPlayer.id(),
         );
@@ -158,8 +181,6 @@ export class MirvExecution implements Execution {
         .find((silo) => silo.tile() === spawn);
       if (silo) {
         silo.launch();
-        // The MIRV departs now, so the next nuke from this silo trails it.
-        silo.reserveNukeDeparture();
       }
     }
 
@@ -177,11 +198,24 @@ export class MirvExecution implements Execution {
 
     // Stagger destination finding across ticks 20 down to 11 before separation
     if (remainingTicks <= 20 && remainingTicks > 10) {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        if (this.stagedTargets.length >= this.warheadCount) break;
+      if (
+        this.consecutiveOverlapFailures < MirvExecution.SATURATION_THRESHOLD &&
+        this.stagedTargets.length < this.warheadCount
+      ) {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          if (this.stagedTargets.length >= this.warheadCount) break;
 
-        const target = this.tryGenerateTarget(this.stagedTargets);
-        if (target) this.stagedTargets.push(target);
+          const target = this.tryGenerateTarget();
+          if (target) {
+            this.stagedTargets.push(target);
+            this.addToGrid(this.spatialGrid, target);
+          }
+          if (
+            this.consecutiveOverlapFailures >=
+            MirvExecution.SATURATION_THRESHOLD
+          )
+            break;
+        }
       }
     }
 
@@ -205,16 +239,35 @@ export class MirvExecution implements Execution {
   }
 
   private finalizeDestinations(additionalAttempts = 500): void {
+    const countBefore = this.stagedTargets.length;
     // Re-check target tile ownership at tick 10
-    this.stagedTargets = this.stagedTargets.filter(
-      (tile) => tile === this.dst || this.mg.owner(tile) === this.targetPlayer,
-    );
+    this.stagedTargets = this.stagedTargets.filter((tile) => {
+      if (tile === this.dst || this.mg.owner(tile) === this.targetPlayer) {
+        return true;
+      }
+      this.removeFromGrid(tile);
+      return false;
+    });
 
-    // Top-up loop using specified attempt budget if targets were lost or not yet filled
-    for (let attempt = 0; attempt < additionalAttempts; attempt++) {
-      if (this.stagedTargets.length >= this.warheadCount) break;
-      const target = this.tryGenerateTarget(this.stagedTargets);
-      if (target) this.stagedTargets.push(target);
+    if (this.stagedTargets.length < countBefore) {
+      this.consecutiveOverlapFailures = 0;
+    }
+
+    if (this.consecutiveOverlapFailures < MirvExecution.SATURATION_THRESHOLD) {
+      // Top-up loop using specified attempt budget if targets were lost or not yet filled
+      for (let attempt = 0; attempt < additionalAttempts; attempt++) {
+        if (this.stagedTargets.length >= this.warheadCount) break;
+        const target = this.tryGenerateTarget();
+        if (target) {
+          this.stagedTargets.push(target);
+          this.addToGrid(this.spatialGrid, target);
+        }
+        if (
+          this.consecutiveOverlapFailures >= MirvExecution.SATURATION_THRESHOLD
+        ) {
+          break;
+        }
+      }
     }
 
     // Sort in place
@@ -222,6 +275,11 @@ export class MirvExecution implements Execution {
       (a, b) =>
         this.mg.manhattanDist(b, this.dst) - this.mg.manhattanDist(a, this.dst),
     );
+
+    // We no longer need the spatial grid after targets are finalized,
+    // and clearing it ensures the snapshot comparison tool doesn't complain about map insertion order
+    // while also freeing the memory.
+    this.spatialGrid = new Int32Array(0);
   }
 
   private spawnWarheadsWithWait(remainingTicks: number): void {
@@ -257,49 +315,125 @@ export class MirvExecution implements Execution {
     this.nuke.delete(false);
   }
 
-  private tryGenerateTarget(taken: TileRef[]): TileRef | undefined {
+  private addToGrid(grid: Int32Array, tile: TileRef): void {
+    const relX = this.mg.x(tile) - this.baseX + this.range;
+    const relY = this.mg.y(tile) - this.baseY + this.range;
+    const cx = Math.floor(relX / this.minimumSpread);
+    const cy = Math.floor(relY / this.minimumSpread);
+    if (cx < 0 || cx >= this.gridWidth || cy < 0 || cy >= this.gridWidth) {
+      return;
+    }
+    const baseOffset = (cy * this.gridWidth + cx) * 2;
+
+    for (let i = 0; i < 2; i++) {
+      if (grid[baseOffset + i] === -1) {
+        grid[baseOffset + i] = tile;
+        return;
+      }
+    }
+  }
+
+  private removeFromGrid(tile: TileRef): void {
+    if (this.spatialGrid.length === 0) return;
+    const relX = this.mg.x(tile) - this.baseX + this.range;
+    const relY = this.mg.y(tile) - this.baseY + this.range;
+    const cx = Math.floor(relX / this.minimumSpread);
+    const cy = Math.floor(relY / this.minimumSpread);
+    if (cx < 0 || cx >= this.gridWidth || cy < 0 || cy >= this.gridWidth) {
+      return;
+    }
+    const baseOffset = (cy * this.gridWidth + cx) * 2;
+
+    if (this.spatialGrid[baseOffset] === tile) {
+      this.spatialGrid[baseOffset] = this.spatialGrid[baseOffset + 1];
+      this.spatialGrid[baseOffset + 1] = -1;
+    } else if (this.spatialGrid[baseOffset + 1] === tile) {
+      this.spatialGrid[baseOffset + 1] = -1;
+    }
+  }
+
+  private buildOverlapGrid(taken: TileRef[]): Int32Array {
+    const grid = new Int32Array(this.gridWidth * this.gridWidth * 2);
+    grid.fill(-1);
+    for (const t of taken) {
+      this.addToGrid(grid, t);
+    }
+    return grid;
+  }
+
+  private tryGenerateTarget(): TileRef | undefined {
+    if (this.consecutiveOverlapFailures >= MirvExecution.SATURATION_THRESHOLD) {
+      return undefined;
+    }
+
     for (let attempt = 0; attempt < 100; attempt++) {
       const r1 = this.random.next();
       const r2 = (r1 * 15485863) % 1;
 
-      const x = Math.round(r1 * this.range * 2 - this.range + this.baseX);
-      const y = Math.round(r2 * this.range * 2 - this.range + this.baseY);
-
-      if (!this.mg.isValidCoord(x, y)) {
-        continue;
-      }
-
-      const tile = this.mg.ref(x, y);
-
-      if (!this.mg.isLand(tile)) {
-        continue;
-      }
+      const x = this.minX + Math.floor(r1 * (this.maxX - this.minX + 1));
+      const y = this.minY + Math.floor(r2 * (this.maxY - this.minY + 1));
 
       if ((x - this.baseX) ** 2 + (y - this.baseY) ** 2 > this.rangeSquared) {
         continue;
       }
 
-      if (this.mg.owner(tile) !== this.targetPlayer) {
+      const tile = this.mg.ref(x, y);
+
+      if (this.mg.owner(tile) !== this.targetPlayer) continue;
+      if (!this.mg.isLand(tile) || this.mg.isImpassable(tile)) continue;
+
+      if (this.isOverlapping(x, y)) {
+        this.consecutiveOverlapFailures++;
+        if (
+          this.consecutiveOverlapFailures >= MirvExecution.SATURATION_THRESHOLD
+        ) {
+          return undefined;
+        }
         continue;
       }
 
-      if (this.isOverlapping(x, y, taken)) {
-        continue;
-      }
-
+      this.consecutiveOverlapFailures = 0;
       return tile;
     }
   }
 
-  private isOverlapping(x: number, y: number, taken: TileRef[]): boolean {
-    for (const existingTile of taken) {
-      const existingTileX = this.mg.x(existingTile);
-      const existingTileY = this.mg.y(existingTile);
-      const manhattanDistance =
-        Math.abs(x - existingTileX) + Math.abs(y - existingTileY);
+  private isOverlapping(x: number, y: number): boolean {
+    const relX = x - this.baseX + this.range;
+    const relY = y - this.baseY + this.range;
+    const cx = Math.floor(relX / this.minimumSpread);
+    const cy = Math.floor(relY / this.minimumSpread);
 
-      if (manhattanDistance < this.minimumSpread) {
-        return true;
+    if (cx < 0 || cx >= this.gridWidth || cy < 0 || cy >= this.gridWidth) {
+      return true;
+    }
+
+    // The grid strictly allocates 2 slots per cell. A 55x55 cell can mathematically hold 3 targets
+    // without violating the minimumSpread, but we restrict it to 2 to optimize memory and CPU.
+    // If the target cell is already full, we must reject the target to prevent it from being
+    // silently dropped by addToGrid, which would allow subsequent targets to overlap it.
+    const targetCellOffset = (cy * this.gridWidth + cx) * 2;
+    if (this.spatialGrid[targetCellOffset + 1] !== -1) {
+      return true;
+    }
+
+    for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      if (gy < 0 || gy >= this.gridWidth) continue;
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        if (gx < 0 || gx >= this.gridWidth) continue;
+
+        const baseOffset = (gy * this.gridWidth + gx) * 2;
+        for (let i = 0; i < 2; i++) {
+          const t = this.spatialGrid[baseOffset + i];
+          if (t === -1) break;
+
+          const dx = Math.abs(x - this.mg.x(t));
+          if (dx < this.minimumSpread) {
+            const dy = Math.abs(y - this.mg.y(t));
+            if (dx + dy < this.minimumSpread) {
+              return true;
+            }
+          }
+        }
       }
     }
 
@@ -308,6 +442,16 @@ export class MirvExecution implements Execution {
 
   owner(): Player {
     return this.player;
+  }
+
+  /** The MIRV this launch will spawn on its first tick, until it does. */
+  public pendingBomb(): {
+    owner: Player;
+    tile: TileRef;
+    type: UnitType.MIRV;
+  } | null {
+    if (!this.active || this.nuke !== null) return null;
+    return { owner: this.player, tile: this.dst, type: UnitType.MIRV };
   }
 
   isActive(): boolean {
@@ -427,10 +571,24 @@ export class MirvExecution implements Execution {
       stagedTargets: w.tiles(this.stagedTargets),
       warheadsSpawned: this.warheadsSpawned,
       warheadExecutions: this.warheadExecutions.map((e) => w.exec(e)),
+      consecutiveOverlapFailures: this.consecutiveOverlapFailures,
     });
   }
 
   restoreSnapshot(s: MirvState, r: SnapshotReader): void {
+    if (
+      s.range !== RANGE ||
+      s.rangeSquared !== RANGE * RANGE ||
+      s.minimumSpread !== MINIMUM_SPREAD ||
+      s.warheadCount !== WARHEAD_COUNT ||
+      s.stagedTargets.length > WARHEAD_COUNT ||
+      s.pathIndex < 0 ||
+      s.pathIndex > s.fullPath.length ||
+      (s.init !== null &&
+        (s.init.baseX !== r.game.x(s.dst) || s.init.baseY !== r.game.y(s.dst)))
+    ) {
+      throw new SnapshotError("invalid MIRV state");
+    }
     this.active = s.active;
     this.player = r.player(s.player);
     this.dst = s.dst;
@@ -438,12 +596,17 @@ export class MirvExecution implements Execution {
     this.rangeSquared = s.rangeSquared;
     this.minimumSpread = s.minimumSpread;
     this.warheadCount = s.warheadCount;
+    this.gridWidth = Math.ceil((this.range * 2) / this.minimumSpread) + 2;
     if (s.init !== null) {
       this.mg = r.game;
       this.random = r.random(s.init.random);
       this.targetPlayer = r.owner(s.init.targetPlayer);
       this.baseX = s.init.baseX;
       this.baseY = s.init.baseY;
+      this.minX = Math.max(0, this.baseX - this.range);
+      this.maxX = Math.min(this.mg.width() - 1, this.baseX + this.range);
+      this.minY = Math.max(0, this.baseY - this.range);
+      this.maxY = Math.min(this.mg.height() - 1, this.baseY + this.range);
     }
     this.nuke = r.unitOrNull(s.nuke);
     if (s.launch !== null) {
@@ -459,6 +622,12 @@ export class MirvExecution implements Execution {
     this.warheadExecutions = s.warheadExecutions.map((i) =>
       r.exec<NukeExecution>(i),
     );
+    this.consecutiveOverlapFailures = s.consecutiveOverlapFailures;
+    if (s.init === null || s.warheadsSpawned) {
+      this.spatialGrid = new Int32Array(0);
+    } else {
+      this.spatialGrid = this.buildOverlapGrid(this.stagedTargets);
+    }
   }
 }
 
@@ -493,12 +662,19 @@ const MirvStateSchema = z.object({
   stagedTargets: zTiles(),
   warheadsSpawned: z.boolean(),
   warheadExecutions: z.array(zRef()),
+  consecutiveOverlapFailures: zInt().default(0),
 });
 type MirvState = z.infer<typeof MirvStateSchema>;
 
 export const MirvExecutionSnapshot = execSnapshotType({
   name: "MIRV",
-  version: 1,
+  version: 2,
   schema: MirvStateSchema,
   cls: () => MirvExecution,
+  migrations: {
+    1: (d) => ({
+      ...d,
+      consecutiveOverlapFailures: 0,
+    }),
+  },
 });

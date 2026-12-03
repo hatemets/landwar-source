@@ -302,11 +302,30 @@
     "allyColorG": 1,
     "allyColorB": 0
   },
+  "salvoCard": {
+    "textScale": 13,
+    "padX": 5,
+    "padY": 3,
+    "offsetY": -16,
+    "cornerRadius": 4,
+    "borderWidth": 1.5,
+    "fillAlpha": 0.8,
+    "fadeMs": 100
+  },
   "moveIndicator": {
     "rippleRadius": 22,
     "pinSize": 8,
     "lineWidth": 1.75,
     "duration": 1100
+  },
+  "rangeCircle": {
+    "allianceColorR": 1,
+    "allianceColorG": 0.85,
+    "allianceColorB": 0.1,
+    "traitorColorR": 1,
+    "traitorColorG": 0.2,
+    "traitorColorB": 0.2,
+    "flashHz": 2
   },
   "samRadius": {
     "strokeWidth": 1.5,
@@ -340,7 +359,7 @@
     "selfGlowWidth": 3.5,
     "selfPulseSpeed": 2.4,
     "mateMinRad": 5,
-    "mateMaxRad": 14,
+    "mateMaxRad": 18,
     "animSpeed": 0.008,
     "gradientInnerEdge": 0.01,
     "gradientSolidEnd": 0.1

@@ -12,6 +12,7 @@
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
 import { translateText } from "../../Utils";
+import type { SalvoCard } from "../frame/NukeSalvos";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
   AttackRingInput,
@@ -50,6 +51,7 @@ import { NukeTrajectoryPass } from "./passes/NukeTrajectoryPass";
 import { PointLightPass } from "./passes/PointLightPass";
 import { RailroadPass } from "./passes/RailroadPass";
 import { RangeCirclePass } from "./passes/RangeCirclePass";
+import { SalvoCardPass } from "./passes/SalvoCardPass";
 import { SAMRadiusPass } from "./passes/SamRadiusPass";
 import { SelectionBoxPass } from "./passes/SelectionBoxPass";
 import { SkinAtlasArray } from "./passes/SkinAtlasArray";
@@ -144,6 +146,7 @@ export class GPURenderer {
   private moveIndicatorPass: MoveIndicatorPass;
   private nukeTrajectoryPass: NukeTrajectoryPass;
   private nukeTelegraphPass: NukeTelegraphPass;
+  private salvoCardPass: SalvoCardPass;
   private heatManager: HeatManager;
   private affiliationPalette: AffiliationPalette;
   private coordinateGridPass: CoordinateGridPass;
@@ -210,6 +213,9 @@ export class GPURenderer {
   /** Reusable scratch buffer of {x,y,r,g,b} for the selection-box pass. */
   private readonly selectionBoxEntries: import("./passes/SelectionBoxPass").SelectionEntry[] =
     [];
+  private readonly textBoundsScratch = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  private readonly measureSalvoText = (text: string): number =>
+    this.worldTextPass.measureHalfEm(text);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -548,12 +554,12 @@ export class GPURenderer {
       this.res.tileTex,
       this.paletteTex,
       this.effectTex,
-      terrainBytes,
+      this.terrainBytesTex,
       this.settings,
     );
 
     // --- Range circle (ghost preview radius) ---
-    this.rangeCirclePass = new RangeCirclePass(gl);
+    this.rangeCirclePass = new RangeCirclePass(gl, this.settings);
 
     // --- SAM radius overlay (dashed green circles during build mode) ---
     this.samRadiusPass = new SAMRadiusPass(gl, mapW, this.settings);
@@ -594,6 +600,12 @@ export class GPURenderer {
     this.moveIndicatorPass = new MoveIndicatorPass(gl, this.settings);
     this.nukeTrajectoryPass = new NukeTrajectoryPass(gl, this.settings);
     this.nukeTelegraphPass = new NukeTelegraphPass(gl, this.settings);
+    this.salvoCardPass = new SalvoCardPass(
+      gl,
+      this.settings,
+      this.mapW,
+      config.msPerTick(),
+    );
 
     // --- Scene capture target (for night composite) ---
     const sceneTex = gl.createTexture()!;
@@ -705,12 +717,24 @@ export class GPURenderer {
     this.territoryPass.applyLiveDelta(tileState, changedTiles);
   }
 
+  /** Drain all territory drip buckets to the GPU immediately. */
+  flushTileDrip(): void {
+    this.territoryPass.flushAllDripBuckets();
+  }
+
+  /** Forward live trail delta (dirty rows or changed tiles) to TrailPass. */
   uploadLiveTrailDelta(
     trailState: Uint16Array,
     dirtyRowMin: number,
     dirtyRowMax: number,
+    changedTiles?: readonly number[],
   ): void {
-    this.trailPass.applyLiveDelta(trailState, dirtyRowMin, dirtyRowMax);
+    this.trailPass.applyLiveDelta(
+      trailState,
+      dirtyRowMin,
+      dirtyRowMax,
+      changedTiles,
+    );
   }
 
   /** Adopt this tick's spiral nukeTrail ribbons (live refs from SpiralTrails). */
@@ -957,7 +981,7 @@ export class GPURenderer {
     const posts: { x: number; y: number; ownerID: number }[] = [];
     const w = this.mapW;
     for (const u of units.values()) {
-      if (u.unitType === "Defense Post" && !u.underConstruction) {
+      if (u.unitType === "Defense Post" && !u.underConstruction && u.isActive) {
         posts.push({
           x: u.pos % w,
           y: (u.pos - (u.pos % w)) / w,
@@ -988,27 +1012,6 @@ export class GPURenderer {
     if (rects.length === 0) return;
     this.terrainPass.applyTerrainRects(rects, bytes);
     this.railroadPass.applyTerrainRects(rects, bytes);
-    // Update the shared R8UI terrain-bytes texture used by map-layer passes.
-    if (!this.terrainBytesTex) return;
-    const gl = this.gl;
-    gl.bindTexture(gl.TEXTURE_2D, this.terrainBytesTex);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    let offset = 0;
-    for (const r of rects) {
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        r.x,
-        r.y,
-        r.w,
-        r.h,
-        gl.RED_INTEGER,
-        gl.UNSIGNED_BYTE,
-        bytes,
-        offset,
-      );
-      offset += r.w * r.h;
-    }
   }
 
   /**
@@ -1068,11 +1071,16 @@ export class GPURenderer {
     // when there is no cost line — e.g. infinite gold (cost 0) or the
     // cursor-cost-label setting turned off.
     const topText =
-      data?.multiplier && data.multiplier > 1
-        ? translateText("build_menu.upgrade_amount", {
-            amount: data.multiplier.toString(),
+      data?.breakSams !== undefined
+        ? translateText("build_menu.break_sams_badge", {
+            amount: (data.multiplier ?? 0).toString(),
+            sams: data.breakSams.toString(),
           })
-        : undefined;
+        : data?.multiplier && data.multiplier > 1
+          ? translateText("build_menu.upgrade_amount", {
+              amount: data.multiplier.toString(),
+            })
+          : undefined;
     const showCost = data !== null && data.showCost && data.cost > 0;
     this.worldTextPass.setGhostCostLabel(
       data && (showCost || topText !== undefined)
@@ -1101,6 +1109,13 @@ export class GPURenderer {
     this.nukeTelegraphPass.update(data);
   }
 
+  updateSalvoCards(
+    cards: readonly SalvoCard[],
+    units: ReadonlyMap<number, UnitState>,
+  ): void {
+    this.salvoCardPass.update(cards, units);
+  }
+
   updateSpawnOverlay(inSpawnPhase: boolean, centers: SpawnCenter[]): void {
     this.inSpawnPhase = inSpawnPhase;
     this.spawnOverlayPass.update(centers);
@@ -1116,6 +1131,7 @@ export class GPURenderer {
 
   setHighlightOwner(ownerID: number): void {
     this.borderPass.setHighlightOwner(ownerID);
+    this.borderStampPass.setHighlightOwner(ownerID);
     this.territoryPass.setHighlightOwner(ownerID);
     this.namePass.setHighlightOwner(ownerID);
     this.structurePass.setHighlightOwner(ownerID);
@@ -1343,11 +1359,15 @@ export class GPURenderer {
     gl.clearColor(bgR / 255, bgG / 255, bgB / 255, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.disable(gl.BLEND);
-    if (pe.terrain) this.terrainPass.draw(cam);
+    if (pe.terrain) {
+      this.terrainPass.draw(cam);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    // Map layers sit between terrain and territory.
+    // Map layers sit between terrain and territory. Alt view hides the land
+    // ones so the terrain underneath shows.
     for (const layerPass of this.mapLayerPasses.values()) {
+      if (this.altView && layerPass.placement === 0) continue;
       layerPass.draw(cam);
     }
     if (pe.territory) this.territoryPass.draw(cam);
@@ -1397,7 +1417,19 @@ export class GPURenderer {
 
     // World text (attack-troop labels, popups, ghost cost) draws on top of
     // player names so attack callouts aren't hidden behind a centered name.
-    this.worldTextPass.tick(zoom);
+    // Salvo count cards: the box here, the number with the world text.
+    this.worldTextPass.setSalvoLabels(
+      this.salvoCardPass.prepare(
+        zoom,
+        renderDpr(),
+        this.measureSalvoText,
+        performance.now(),
+      ),
+    );
+    this.salvoCardPass.draw(cam);
+
+    const textBounds = this.camera.getWorldBounds(100, this.textBoundsScratch);
+    this.worldTextPass.tick(zoom, textBounds);
     this.worldTextPass.draw(cam, zoom);
 
     gl.disable(gl.BLEND);
@@ -1516,6 +1548,7 @@ export class GPURenderer {
     this.moveIndicatorPass.dispose();
     this.nukeTrajectoryPass.dispose();
     this.nukeTelegraphPass.dispose();
+    this.salvoCardPass.dispose();
     this.barPass.dispose();
     disposeGPUResources(this.gl, this.res);
     this.gl.deleteTexture(this.paletteTex);

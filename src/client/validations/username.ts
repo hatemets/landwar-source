@@ -1,4 +1,6 @@
 import {
+  MAX_USERNAME_LENGTH,
+  MIN_USERNAME_LENGTH,
   RENDERABLE_NAME_CHARS,
   UsernameSchema,
 } from "@openfront/engine-api/Schemas";
@@ -16,13 +18,7 @@ export {
   MIN_ACCOUNT_USERNAME_LENGTH,
 } from "@openfront/shared/AccountUsername";
 
-export const MIN_USERNAME_LENGTH = 3;
-// Matches MAX_ACCOUNT_USERNAME_LENGTH so a free-form name can't outgrow the
-// verified name it sits beside. Enforced here rather than in UsernameSchema,
-// which has to stay wide enough to read the names already written into
-// archived game records. A stored name from before the cap is trimmed to fit
-// rather than rejected (see clampUsername in UsernameInput).
-export const MAX_USERNAME_LENGTH = 20;
+export { MAX_USERNAME_LENGTH, MIN_USERNAME_LENGTH };
 
 // Characters a player may type for themselves: everything the in-game name
 // renderer can draw (see RENDERABLE_NAME_CHARS). Equal to the wire schema's

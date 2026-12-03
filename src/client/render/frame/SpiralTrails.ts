@@ -117,6 +117,17 @@ export class SpiralTrails {
   }
 
   /**
+   * Hand a ribbon to another unit (a salvo's new leader). The ribbon keeps
+   * its `id`, which keys its GPU buffers; only the unit that grows it changes.
+   */
+  transfer(fromId: number, toId: number): void {
+    const ribbon = this.ribbonsById.get(fromId);
+    if (ribbon === undefined || this.ribbonsById.has(toId)) return;
+    this.ribbonsById.delete(fromId);
+    this.ribbonsById.set(toId, ribbon);
+  }
+
+  /**
    * Advance ribbons from the current unit set: extend the path of each live
    * spiral-owner nuke, drop ribbons whose unit disappeared.
    */

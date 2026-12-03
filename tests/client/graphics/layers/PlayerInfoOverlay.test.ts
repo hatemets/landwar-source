@@ -51,7 +51,9 @@ import {
   MockInstance,
   vi,
 } from "vitest";
+import { ImmunityBarVisibleEvent } from "../../../../src/client/hud/layers/ImmunityTimer";
 import { PlayerInfoOverlay } from "../../../../src/client/hud/layers/PlayerInfoOverlay";
+import { SpawnBarVisibleEvent } from "../../../../src/client/hud/layers/SpawnTimer";
 import {
   DoBoatAttackEvent,
   DoRequestAllianceEvent,
@@ -90,9 +92,11 @@ describe("PlayerInfoOverlay", () => {
     id: () => "bob",
     smallID: () => 2,
     units: () => [],
+    // No card: a human the server sent none for.
+    clientID: () => null,
   };
 
-  const makeGame = (myPlayer: unknown) => ({
+  const makeGame = (myPlayer: unknown, isReplay = false) => ({
     isValidCoord: () => true,
     ref: () => 42,
     owner: () => hovered,
@@ -101,6 +105,8 @@ describe("PlayerInfoOverlay", () => {
     config: () => ({
       isUnitDisabled: () => true,
       maxTroops: () => 1000,
+      isReplay: () => isReplay,
+      gameConfig: () => ({}),
     }),
   });
 
@@ -137,6 +143,21 @@ describe("PlayerInfoOverlay", () => {
     expect(out).toContain("Bob");
     expect(out).toContain("text-white");
     expect(out).not.toContain("text-green-500");
+  });
+
+  it("stays hidden in the onboarding tutorial", () => {
+    const game = makeGame(null);
+    overlay.game = {
+      ...game,
+      config: () => ({
+        ...game.config(),
+        gameConfig: () => ({ tutorial: true }),
+      }),
+    } as never;
+
+    overlay.maybeShow(10, 10);
+
+    expect(flatten(overlay.render())).not.toContain("Bob");
   });
 
   it("keeps its target while the pointer is on the panel", () => {
@@ -222,6 +243,30 @@ describe("PlayerInfoOverlay", () => {
       expect(out).not.toContain("player_panel.chat");
       expect(out).not.toContain("player_panel.emotes");
       expect(out).toContain("sm:w-[500px]");
+    });
+
+    it("hide in the replay viewer, whose player has no actions()", () => {
+      Object.defineProperty(window, "innerWidth", {
+        value: 1400,
+        configurable: true,
+      });
+      window.matchMedia = vi.fn(() => ({ matches: false })) as never;
+      // The replay's followed player is a ReplayPlayerView: no actions().
+      overlay.game = makeGame(
+        {
+          isFriendly: () => false,
+          isAlliedWith: () => false,
+          smallID: () => 1,
+        },
+        true,
+      ) as never;
+
+      expect(() => overlay.maybeShow(10, 10)).not.toThrow();
+      expect(() => overlay.tick()).not.toThrow();
+      const out = flatten(overlay.render());
+      expect(out).toContain("Bob");
+      expect(out).not.toContain("player_panel.chat");
+      expect(out).not.toContain("player_panel.emotes");
     });
 
     it("hide on touch devices", () => {
@@ -482,6 +527,70 @@ describe("PlayerInfoOverlay", () => {
     it("shows nothing when no structure of mine is under the cursor", () => {
       const out = hoverMyLand([port(50)], 1000);
       expect(out).not.toContain("structure_income");
+    });
+  });
+
+  describe("singleton disposal and bar offset sync", () => {
+    it("ignores stale disposer from Runner A after Runner B re-initializes", () => {
+      const busA = new EventBus();
+      const busB = new EventBus();
+      const offASpy = vi.spyOn(busA, "off");
+      const offBSpy = vi.spyOn(busB, "off");
+
+      overlay.game = makeGame(null) as never;
+      overlay.eventBus = busA;
+      const disposerA = overlay.init();
+
+      overlay.eventBus = busB;
+      const disposerB = overlay.init();
+      expect(offASpy).toHaveBeenCalledTimes(9);
+      expect(offBSpy).not.toHaveBeenCalled();
+
+      disposerA();
+      expect(overlay["_isActive"]).toBe(true);
+      expect(offBSpy).not.toHaveBeenCalled();
+
+      busB.emit(new SpawnBarVisibleEvent(true));
+      expect(flatten(overlay.render())).toContain(
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+      );
+
+      disposerB();
+      expect(offBSpy).toHaveBeenCalledTimes(9);
+      expect(overlay["_isActive"]).toBe(false);
+      expect(flatten(overlay.render())).toBe("");
+    });
+
+    it("resets spawnBarVisible and immunityBarVisible on dispose and re-syncs on re-init", () => {
+      const bus = new EventBus();
+      overlay.game = makeGame(null) as never;
+      overlay.eventBus = bus;
+      overlay.init();
+
+      bus.emit(new SpawnBarVisibleEvent(true));
+      bus.emit(new ImmunityBarVisibleEvent(true));
+      expect(overlay["spawnBarVisible"]).toBe(true);
+      expect(overlay["immunityBarVisible"]).toBe(true);
+      expect(flatten(overlay.render())).toContain(
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+      );
+
+      overlay.dispose();
+      expect(overlay["spawnBarVisible"]).toBe(false);
+      expect(overlay["immunityBarVisible"]).toBe(false);
+
+      overlay.init();
+      expect(flatten(overlay.render())).toContain(
+        "calc(0px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+      );
+      bus.emit(new SpawnBarVisibleEvent(true));
+      expect(flatten(overlay.render())).toContain(
+        "calc(7px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+      );
+      bus.emit(new ImmunityBarVisibleEvent(true));
+      expect(flatten(overlay.render())).toContain(
+        "calc(14px / var(--hud-zoom, 1) + var(--game-health-offset, 0px))",
+      );
     });
   });
 });

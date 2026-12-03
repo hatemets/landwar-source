@@ -1,6 +1,7 @@
 import { GameMapType } from "@openfront/engine-api/game/GameTypes";
+import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { describe, expect, it, vi } from "vitest";
-import { MapPlaylist } from "../../src/server/MapPlaylist";
+import { DEFAULT_MAP_WEIGHT, MapPlaylist } from "../../src/server/MapPlaylist";
 
 vi.mock("../../src/server/MapLandTiles", () => ({
   getMapLandTiles: async () => 1_000_000,
@@ -8,36 +9,73 @@ vi.mock("../../src/server/MapLandTiles", () => ({
 
 type Internals = {
   playlists: Record<string, GameMapType[]>;
-  buildMapsList(type: string, mode: undefined, overrides: object): string[];
+  buildMapsList(type: string, weights: object, rand: PseudoRandom): string[];
 };
 
 function internals(playlist: MapPlaylist): Internals {
   return playlist as unknown as Internals;
 }
 
-describe("MapPlaylist weight overrides", () => {
+describe("MapPlaylist weights", () => {
   // Japan, not World: the real-world maps have a rotation of their own.
-  it("spreads an override over the build frequency", () => {
-    const p = internals(new MapPlaylist());
-    const count = (overrides: object) =>
-      p
-        .buildMapsList("ffa", undefined, overrides)
-        .filter((m) => m === GameMapType.Japan).length;
+  const p = internals(new MapPlaylist());
+  const count = (type: string, weights: object, seed = 1) =>
+    p
+      .buildMapsList(type, weights, new PseudoRandom(seed))
+      .filter((m) => m === GameMapType.Japan).length;
 
-    expect(count({ [GameMapType.Japan]: { ffaFrequency: 37 } })).toBe(37);
-    expect(count({ [GameMapType.Japan]: { ffaFrequency: 0 } })).toBe(0);
-    // A field for another queue leaves ffa on the build's value.
-    expect(count({ [GameMapType.Japan]: { teamFrequency: 37 } })).toBe(
-      count({}),
+  it("schedules a map by its weight for the queue", () => {
+    expect(count("ffa", { [GameMapType.Japan]: { ffaWeight: 37 } })).toBe(37);
+    expect(count("ffa", { [GameMapType.Japan]: { ffaWeight: 0 } })).toBe(0);
+    expect(
+      count("special", { [GameMapType.Japan]: { specialWeight: 3 } }),
+    ).toBe(3);
+  });
+
+  it("gives a map or queue with no weight the default", () => {
+    expect(count("ffa", {})).toBe(DEFAULT_MAP_WEIGHT);
+    // A weight for another queue leaves ffa on the default.
+    expect(count("ffa", { [GameMapType.Japan]: { teamWeight: 37 } })).toBe(
+      DEFAULT_MAP_WEIGHT,
     );
   });
 
+  it("rounds a fractional weight at random, averaging the weight", () => {
+    const weights = { [GameMapType.Japan]: { ffaWeight: 2.3 } };
+    let total = 0;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const n = count("ffa", weights, seed);
+      expect([2, 3]).toContain(n);
+      total += n;
+    }
+    expect(total / 2000).toBeCloseTo(2.3, 1);
+  });
+
+  it("never empties a queue with a positive weight in it", () => {
+    const weights = Object.fromEntries(
+      Object.values(GameMapType).map((m) => [m, { ffaWeight: 0 }]),
+    );
+    weights[GameMapType.Japan] = { ffaWeight: 0.1 };
+    for (let seed = 1; seed <= 50; seed++) {
+      expect(p.buildMapsList("ffa", weights, new PseudoRandom(seed))).toEqual([
+        GameMapType.Japan,
+      ]);
+    }
+  });
+
   it("never queues arcade, space, made-up or tournament maps", () => {
-    const p = internals(new MapPlaylist());
     for (const type of ["ffa", "team", "special"]) {
-      const maps = p.buildMapsList(type, undefined, {
-        [GameMapType.BranchingPaths]: { ffaFrequency: 9, teamFrequency: 9 },
-      });
+      const maps = p.buildMapsList(
+        type,
+        {
+          [GameMapType.BranchingPaths]: {
+            ffaWeight: 9,
+            teamWeight: 9,
+            specialWeight: 9,
+          },
+        },
+        new PseudoRandom(1),
+      );
       expect(maps).not.toContain(GameMapType.BranchingPaths);
       expect(maps).not.toContain(GameMapType.Pangaea);
       expect(maps).not.toContain(GameMapType.Mars);
@@ -45,39 +83,37 @@ describe("MapPlaylist weight overrides", () => {
     }
   });
 
-  it("drops queued playlists when the overrides change", async () => {
+  it("drops queued playlists when the weights change", async () => {
     const playlist = new MapPlaylist();
-    // Skip the real-world rotation so the ticket playlist is built.
+    // Skip the real-world rotation so the weighted playlist is built.
     const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
     await playlist.gameConfig("ffa");
     random.mockRestore();
-    const p = internals(playlist);
-    expect(p.playlists.ffa.length).toBeGreaterThan(0);
+    const q = internals(playlist);
+    expect(q.playlists.ffa.length).toBeGreaterThan(0);
 
-    playlist.setWeightOverrides({});
-    expect(p.playlists.ffa.length).toBeGreaterThan(0);
+    playlist.setWeights({});
+    expect(q.playlists.ffa.length).toBeGreaterThan(0);
 
-    playlist.setWeightOverrides({
-      [GameMapType.Japan]: { ffaFrequency: 0 },
-    });
-    expect(p.playlists.ffa).toEqual([]);
+    playlist.setWeights({ [GameMapType.Japan]: { ffaWeight: 0 } });
+    expect(q.playlists.ffa).toEqual([]);
   });
 
   it("stops serving a map pulled to 0", async () => {
     const playlist = new MapPlaylist();
-    playlist.setWeightOverrides({ [GameMapType.World]: { ffaFrequency: 0 } });
+    playlist.setWeights({ [GameMapType.World]: { ffaWeight: 0 } });
     const queued = internals(playlist).playlists;
     const config = await playlist.gameConfig("ffa");
     expect(config.gameMap).not.toBe(GameMapType.World);
     expect(queued.ffa).not.toContain(GameMapType.World);
   });
 
-  it("ignores overrides that would empty a queue", async () => {
+  it("ignores weights that would empty a queue", async () => {
     const playlist = new MapPlaylist();
     const allZero = Object.fromEntries(
-      Object.values(GameMapType).map((m) => [m, { ffaFrequency: 0 }]),
+      Object.values(GameMapType).map((m) => [m, { ffaWeight: 0 }]),
     );
-    playlist.setWeightOverrides(allZero);
+    playlist.setWeights(allZero);
     const config = await playlist.gameConfig("ffa");
     expect(config.gameMap).toBeDefined();
   });

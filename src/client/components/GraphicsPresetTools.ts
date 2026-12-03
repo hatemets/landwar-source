@@ -152,9 +152,11 @@ export class GraphicsPresetTools extends LitElement {
             class=${BUTTON_CLASS}
             @click=${this.onCopyJson}
           >
-            ${this.copiedJson
-              ? translateText("common.copied")
-              : translateText("graphics_setting.copy_json_button")}
+            ${
+              this.copiedJson
+                ? translateText("common.copied")
+                : translateText("graphics_setting.copy_json_button")
+            }
           </button>
         </div>
 
@@ -175,15 +177,20 @@ export class GraphicsPresetTools extends LitElement {
             .value=${this.importText}
             spellcheck="false"
             @input=${this.onImportTextInput}
-            class="${FIELD_CLASS} w-full py-2 font-mono ${this.importError
-              ? "!border-red-500"
-              : ""}"
+            class="${FIELD_CLASS} w-full py-2 font-mono ${
+              this.importError ? "!border-red-500" : ""
+            }"
           ></textarea>
-          ${this.importError
-            ? html`<div id="graphics-import-error" class="text-xs text-red-400">
-                ${translateText("graphics_setting.import_json_invalid")}
-              </div>`
-            : nothing}
+          ${
+            this.importError
+              ? html`<div
+                  id="graphics-import-error"
+                  class="text-xs text-red-400"
+                >
+                  ${translateText("graphics_setting.import_json_invalid")}
+                </div>`
+              : nothing
+          }
           <button
             id="graphics-import-apply"
             class="${BUTTON_CLASS} self-start"

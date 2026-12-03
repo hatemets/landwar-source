@@ -19,9 +19,9 @@ export class NavUtilityIcons extends LitElement {
   private refresh = () => this.requestUpdate();
   private item(page: string, key: string, icon: MenuIconName) {
     return html`<button
-      class="nav-menu-item menu-utility-button ${window.currentPageId === page
-        ? "active"
-        : ""}"
+      class="nav-menu-item menu-utility-button ${
+        window.currentPageId === page ? "active" : ""
+      }"
       data-page=${page}
       data-i18n-aria-label=${key}
       data-i18n-title=${key}

@@ -1,4 +1,5 @@
 import {
+  GameMapType,
   GameMode,
   GameType,
   UnitType,
@@ -26,11 +27,11 @@ describe("MapPlaylist open lobbies", () => {
       expect(GameConfigSchema.safeParse(config).success).toBe(true);
       expect(config.gameType).toBe(GameType.Public);
       if (i % NUKE_WARS_EVERY === NUKE_WARS_EVERY - 1) {
-        expect(NUKE_WARS_MAPS).toContain(config.gameMap);
+        expect(NUKE_WARS_MAPS).toContain(config.gameMap as GameMapType);
         expect(config.gameMode).toBe(GameMode.Team);
       } else {
         expect(config.gameMode).toBe(GameMode.FFA);
-        expect(PRIME_TIME_MAPS).toContain(config.gameMap);
+        expect(PRIME_TIME_MAPS).toContain(config.gameMap as GameMapType);
       }
       expect(config.publicGameModifiers?.goldMultiplier).toBe(
         config.goldMultiplier,
@@ -48,7 +49,8 @@ describe("MapPlaylist open lobbies", () => {
     const configs = [];
     while (configs.length < ECONOMY_ROTATION.length) {
       const config = await playlist.openLobbyConfig();
-      if (!NUKE_WARS_MAPS.includes(config.gameMap)) configs.push(config);
+      if (!NUKE_WARS_MAPS.includes(config.gameMap as GameMapType))
+        configs.push(config);
     }
     for (const [i, economy] of ECONOMY_ROTATION.entries()) {
       const config = configs[i]!;
@@ -70,7 +72,7 @@ describe("MapPlaylist open lobbies", () => {
     const maps = new Set();
     while (maps.size < PRIME_TIME_MAPS.length) {
       const { gameMap } = await playlist.openLobbyConfig();
-      if (NUKE_WARS_MAPS.includes(gameMap)) continue;
+      if (NUKE_WARS_MAPS.includes(gameMap as GameMapType)) continue;
       expect(maps.has(gameMap)).toBe(false);
       maps.add(gameMap);
     }

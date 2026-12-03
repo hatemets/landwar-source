@@ -44,6 +44,9 @@ const NUKE_INBOUND_MESSAGES = new Set<MessageType>([
 
 export class SoundEffectController implements Controller {
   private lastMirvHitSoundTick = -Infinity;
+  // A salvo launches and lands many nukes on one tick; each nuke sound
+  // plays at most once per tick.
+  private readonly nukeSoundTick = new Map<SoundEffect, number>();
   private lastNukeWarningSoundTick = -Infinity;
   private lastTrainStationSoundTick = -Infinity;
   // A train station is a flag on an existing structure, not a unit — play the
@@ -153,10 +156,10 @@ export class SoundEffectController implements Controller {
     const myPlayer = this.game.myPlayer();
     switch (unit.type()) {
       case UnitType.AtomBomb:
-        this.emit("atom-launch");
+        this.emitOncePerTick("atom-launch");
         break;
       case UnitType.HydrogenBomb:
-        this.emit("hydrogen-launch");
+        this.emitOncePerTick("hydrogen-launch");
         break;
       case UnitType.MIRV:
         this.emit("mirv-launch");
@@ -243,6 +246,13 @@ export class SoundEffectController implements Controller {
   private onNukeDetonation(unit: UnitView, sound: SoundEffect): void {
     if (unit.isActive()) return;
     if (!unit.reachedTarget()) return;
+    this.emitOncePerTick(sound);
+  }
+
+  private emitOncePerTick(sound: SoundEffect): void {
+    const tick = this.game.ticks();
+    if (this.nukeSoundTick.get(sound) === tick) return;
+    this.nukeSoundTick.set(sound, tick);
     this.emit(sound);
   }
 

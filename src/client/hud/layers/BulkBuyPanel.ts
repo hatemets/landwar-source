@@ -169,9 +169,9 @@ export class BulkBuyPanel extends LitElement implements Controller {
                 <button
                   class="flex h-9 items-center justify-between rounded-md px-2 text-left transition-colors duration-150 hover:bg-gray-800 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-transparent"
                   ?disabled=${r.count === 0}
-                  title="Spend all gold on ${LABELS[
-                    r.type
-                  ]} upgrades, spread equally"
+                  title="Spend all gold on ${
+                    LABELS[r.type]
+                  } upgrades, spread equally"
                   @click=${() => this.buy([r.type])}
                 >
                   <span>Max ${LABELS[r.type]}</span>
@@ -189,29 +189,33 @@ export class BulkBuyPanel extends LitElement implements Controller {
           >
             Max all, equal
           </button>
-          ${this.game.config().isUnitDisabled(UnitType.Warship)
-            ? ""
-            : html`<button
-                class="mt-2 flex h-9 items-center justify-between rounded-md px-2 text-left transition-colors duration-150 hover:bg-gray-800 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-transparent"
-                ?disabled=${!this.canBuildWarships}
-                title=${translateText("bulk_buy.max_warships_desc")}
-                @click=${() =>
-                  this.eventBus.emit(
-                    new BuildMaxWarshipsEvent(false, (message) => {
-                      this.message = message;
-                    }),
-                  )}
-              >
-                <span>${translateText("bulk_buy.max_warships")}</span>
-                <span class="text-xs tabular-nums text-gray-400"
-                  >${this.warships}</span
+          ${
+            this.game.config().isUnitDisabled(UnitType.Warship)
+              ? ""
+              : html`<button
+                  class="mt-2 flex h-9 items-center justify-between rounded-md px-2 text-left transition-colors duration-150 hover:bg-gray-800 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-transparent"
+                  ?disabled=${!this.canBuildWarships}
+                  title=${translateText("bulk_buy.max_warships_desc")}
+                  @click=${() =>
+                    this.eventBus.emit(
+                      new BuildMaxWarshipsEvent(false, (message) => {
+                        this.message = message;
+                      }),
+                    )}
                 >
-              </button>`}
-          ${this.message
-            ? html`<div class="px-2 pt-2 text-xs text-gray-400">
-                ${this.message}
-              </div>`
-            : ""}
+                  <span>${translateText("bulk_buy.max_warships")}</span>
+                  <span class="text-xs tabular-nums text-gray-400"
+                    >${this.warships}</span
+                  >
+                </button>`
+          }
+          ${
+            this.message
+              ? html`<div class="px-2 pt-2 text-xs text-gray-400">
+                  ${this.message}
+                </div>`
+              : ""
+          }
         </div>
       </div>
     `;

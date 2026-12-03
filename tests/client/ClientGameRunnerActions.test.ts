@@ -1,8 +1,8 @@
-import { AttackBudget } from "../../src/client/AttackBudget";
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AttackBudget } from "../../src/client/AttackBudget";
 
 // ClientGameRunner's left-click handling: spawn intents during the spawn
 // phase, the lazy myPlayer lookup, attack intents, and the auto-boat
@@ -26,6 +26,9 @@ vi.mock("../../src/client/Utils", () => ({
   reloadForUpdate: vi.fn(),
   createCanvas: () => document.createElement("canvas"),
   homeHref: () => "/",
+  exitGame: vi.fn(() => {
+    window.location.href = "/";
+  }),
 }));
 vi.mock("../../src/client/TerrainMapFileLoader", () => ({
   terrainMapFileLoader: {},
@@ -86,6 +89,8 @@ import {
   SendTargetPlayerIntentEvent,
 } from "../../src/client/Transport";
 
+const startedRunners: ClientGameRunner[] = [];
+
 const TILE = 77 as TileRef;
 const CLICK = { x: 10, y: 20 };
 
@@ -107,6 +112,7 @@ function makeRunner(overrides: {
   };
   const gameView = {
     config: () => ({ isRandomSpawn: () => false, isReplay: () => false }),
+    isCatchingUp: () => false,
     inSpawnPhase: () => overrides.inSpawnPhase ?? false,
     myPlayer: () => null,
     isValidCoord: () => true,
@@ -144,6 +150,7 @@ function makeRunner(overrides: {
     { goToPlayer: () => false } as never,
   );
   runner.start();
+  startedRunners.push(runner);
   return { runner, eventBus, gameView, myPlayer, input };
 }
 
@@ -154,6 +161,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  startedRunners.splice(0).forEach((runner) => runner.stop());
+  document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
 

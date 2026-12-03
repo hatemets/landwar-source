@@ -70,13 +70,15 @@ export class ReplayPanel extends LitElement implements Controller {
 
     return html`
       <div
-        class="p-2 bg-gray-800/92 backdrop-blur-sm shadow-xs rounded-l-lg"
+        class="p-2 hud-panel rounded-l-lg"
         @contextmenu=${(e: Event) => e.preventDefault()}
       >
         <label class="block mb-2 text-white" translate="no">
-          ${this.game?.config()?.isReplay()
-            ? translateText("replay_panel.replay_speed")
-            : translateText("replay_panel.game_speed")}
+          ${
+            this.game?.config()?.isReplay()
+              ? translateText("replay_panel.replay_speed")
+              : translateText("replay_panel.game_speed")
+          }
         </label>
         <div class="grid grid-cols-5 gap-1">
           ${this.renderSpeedButton(ReplaySpeedMultiplier.slow, "×0.5")}
@@ -98,9 +100,11 @@ export class ReplayPanel extends LitElement implements Controller {
     return html`
       <button
         aria-pressed=${selected}
-        class="py-1 px-1 text-sm font-medium tabular-nums rounded-md transition-colors ${selected
-          ? "bg-malibu-blue text-white"
-          : "bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white"}"
+        class="py-1 px-1 text-sm font-medium tabular-nums rounded-md transition-colors ${
+          selected
+            ? "bg-malibu-blue text-white"
+            : "bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white"
+        }"
         @click=${() => this.onReplaySpeedChange(value)}
       >
         ${label}

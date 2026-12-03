@@ -96,6 +96,7 @@ export class TrainExecution implements Execution {
     if (pathTiles.length === 0 || pathTiles[0] !== startTile) {
       pathTiles.unshift(startTile);
       this.pathIndex = 1;
+      this.currentTile = -1;
     }
     this.pathTiles = pathTiles;
 
@@ -216,7 +217,11 @@ export class TrainExecution implements Execution {
       i < speed && tileToSave < this.currentRailroad.getTiles().length;
       i++
     ) {
-      this.saveTile(this.currentRailroad.getTiles()[tileToSave]);
+      const tile =
+        tileToSave < 0
+          ? this.pathTiles[tileToSave + this.pathIndex]
+          : this.currentRailroad.getTiles()[tileToSave];
+      this.saveTile(tile);
       tileToSave = tileToSave + 1;
     }
   }
@@ -458,6 +463,9 @@ export class TrainExecution implements Execution {
   }
 }
 
+/** Cars per train (TrainStationExecution's); bounds what a snapshot holds. */
+export const TRAIN_CARS = 5;
+
 const TrainExecutionStateSchema = z.object({
   active: z.boolean(),
   initialized: z.boolean(),
@@ -479,7 +487,7 @@ const TrainExecutionStateSchema = z.object({
   player: zPlayerRef(),
   source: zRef(),
   destination: zRef(),
-  numCars: zInt(),
+  numCars: zInt().min(0).max(TRAIN_CARS),
 });
 type TrainExecutionState = z.infer<typeof TrainExecutionStateSchema>;
 

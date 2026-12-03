@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   MAX_MOVE_WARSHIP_UNITS,
   MAX_UNIT_ID,
@@ -7,6 +6,7 @@ import {
   ClientMessageSchema,
   type ClientMessage,
 } from "@openfront/shared/WireSchemas";
+import { describe, expect, it } from "vitest";
 import {
   ClientMsgRateLimiter,
   MAX_INTENT_SIZE,

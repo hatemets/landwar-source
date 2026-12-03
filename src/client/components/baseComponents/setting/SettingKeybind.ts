@@ -11,6 +11,7 @@ export class SettingKeybind extends LitElement {
   @property({ type: String }) value = "";
   @property({ type: String }) display = "";
   @property({ type: Boolean }) easter = false;
+  @property({ type: Boolean }) allowModifiers = false;
 
   createRenderRoot() {
     return this;
@@ -42,9 +43,11 @@ export class SettingKeybind extends LitElement {
         <div class="flex items-center gap-3 shrink-0">
           <div
             class="relative h-9 min-w-[72px] px-3 flex items-center justify-center bg-white/[0.06] border border-transparent rounded-md text-sm font-medium font-mono hover:bg-white/[0.1] focus:border-[var(--field-accent)] transition-all cursor-pointer select-none text-white
-            ${this.listening
-              ? "border-[var(--field-accent)] text-[var(--field-accent-text)]"
-              : ""}"
+            ${
+              this.listening
+                ? "border-[var(--field-accent)] text-[var(--field-accent-text)]"
+                : ""
+            }"
             role="button"
             aria-label="${translateText("user_setting.press_a_key")}"
             tabindex="0"
@@ -57,9 +60,11 @@ export class SettingKeybind extends LitElement {
 
           <div class="flex flex-col gap-1">
             <button
-              class="text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1 rounded text-white/60 hover:text-white transition-colors ${canReset
-                ? ""
-                : "opacity-50 cursor-not-allowed pointer-events-none"}"
+              class="text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1 rounded text-white/60 hover:text-white transition-colors ${
+                canReset
+                  ? ""
+                  : "opacity-50 cursor-not-allowed pointer-events-none"
+              }"
               @click=${this.resetToDefault}
               ?disabled=${!canReset}
             >
@@ -104,8 +109,7 @@ export class SettingKeybind extends LitElement {
       return;
     }
 
-    // Don't capture lone modifier keys — wait for the actual key
-    if (
+    const isModifier =
       e.code === "ShiftLeft" ||
       e.code === "ShiftRight" ||
       e.code === "ControlLeft" ||
@@ -113,16 +117,21 @@ export class SettingKeybind extends LitElement {
       e.code === "AltLeft" ||
       e.code === "AltRight" ||
       e.code === "MetaLeft" ||
-      e.code === "MetaRight"
-    ) {
+      e.code === "MetaRight";
+
+    if (isModifier && !this.allowModifiers) {
       return;
     }
 
     // Prevent default only for keys we're actually capturing
     e.preventDefault();
 
-    const code = e.shiftKey ? `Shift+${e.code}` : e.code;
-    const displayKey = e.shiftKey ? `Shift+${e.key.toUpperCase()}` : e.key;
+    const code = isModifier ? e.code : e.shiftKey ? `Shift+${e.code}` : e.code;
+    const displayKey = isModifier
+      ? e.code
+      : e.shiftKey
+        ? `Shift+${e.key.toUpperCase()}`
+        : e.key;
     const prevValue = this.value;
 
     // Temporarily set the value to the new code for validation in parent

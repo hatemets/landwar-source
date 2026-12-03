@@ -68,7 +68,7 @@ export class FluentSlider extends LitElement {
 
   private enableEditing() {
     this.isEditing = true;
-    this.updateComplete.then(() => this.numberInput?.focus());
+    void this.updateComplete.then(() => this.numberInput?.focus());
   }
 
   render() {
@@ -90,42 +90,48 @@ export class FluentSlider extends LitElement {
       <div class="lw-slider">
         <div class="lw-slider__head">
           <span class="lw-slider__label">${label}</span>
-          ${isDefault && !this.isEditing
-            ? html`<span class="lw-slider__hint"
-                >${translateText(this.defaultLabelKey)}</span
-              >`
-            : null}
-          ${this.isEditing
-            ? html`<input
-                type="number"
-                .min=${this.min}
-                .max=${this.max}
-                .valueAsNumber=${this.value}
-                class="lw-slider__input"
-                aria-label=${label}
-                @input=${this.handleNumberInput}
-                @blur=${() => {
-                  this.isEditing = false;
-                  this.handleNumberComplete();
-                }}
-                @keydown=${this.handleNumberKeyDown}
-              />`
-            : html`<span
-                class="lw-slider__value ${this.value > 0 ? "" : "is-off"}"
-                role="button"
-                tabindex="0"
-                @click=${this.enableEditing}
-                @keydown=${(e: KeyboardEvent) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    this.enableEditing();
-                    e.preventDefault();
+          ${
+            isDefault && !this.isEditing
+              ? html`<span class="lw-slider__hint"
+                  >${translateText(this.defaultLabelKey)}</span
+                >`
+              : null
+          }
+          ${
+            this.isEditing
+              ? html`<input
+                  type="number"
+                  .min=${this.min}
+                  .max=${this.max}
+                  .valueAsNumber=${this.value}
+                  class="lw-slider__input"
+                  aria-label=${label}
+                  @input=${this.handleNumberInput}
+                  @blur=${() => {
+                    this.isEditing = false;
+                    this.handleNumberComplete();
+                  }}
+                  @keydown=${this.handleNumberKeyDown}
+                />`
+              : html`<span
+                  class="lw-slider__value ${this.value > 0 ? "" : "is-off"}"
+                  role="button"
+                  tabindex="0"
+                  @click=${this.enableEditing}
+                  @keydown=${(e: KeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      this.enableEditing();
+                      e.preventDefault();
+                    }
+                  }}
+                >
+                  ${
+                    this.value === 0 && this.disabledKey
+                      ? translateText(this.disabledKey)
+                      : this.value
                   }
-                }}
-              >
-                ${this.value === 0 && this.disabledKey
-                  ? translateText(this.disabledKey)
-                  : this.value}
-              </span>`}
+                </span>`
+          }
         </div>
         <input
           type="range"

@@ -289,9 +289,11 @@ export class NavAccountMenu extends LitElement {
     }
     return html`
       <div class="relative" data-account-nav>
-        ${this.variant === "mobile"
-          ? this.renderMobileTrigger()
-          : this.renderDesktopTrigger()}
+        ${
+          this.variant === "mobile"
+            ? this.renderMobileTrigger()
+            : this.renderDesktopTrigger()
+        }
       </div>
     `;
   }
@@ -315,19 +317,23 @@ export class NavAccountMenu extends LitElement {
       >
         ${this.items().map(
           (item) => html`
-            ${item.danger
-              ? html`<div
-                  class="my-1.5 h-px bg-white/10"
-                  role="separator"
-                ></div>`
-              : nothing}
+            ${
+              item.danger
+                ? html`<div
+                    class="my-1.5 h-px bg-white/10"
+                    role="separator"
+                  ></div>`
+                : nothing
+            }
             <button
               role="menuitem"
               data-menu-item=${item.key}
               @click=${() => this.selectItem(item)}
-              class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-sm font-medium leading-5 normal-case tracking-normal cursor-pointer transition-colors ${item.danger
-                ? "text-red-400 hover:bg-red-500/10"
-                : "text-white/80 hover:bg-white/10 hover:text-white"}"
+              class="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-sm font-medium leading-5 normal-case tracking-normal cursor-pointer transition-colors ${
+                item.danger
+                  ? "text-red-400 hover:bg-red-500/10"
+                  : "text-white/80 hover:bg-white/10 hover:text-white"
+              }"
             >
               <!-- Lucide SVGs carry width/height="24", so size them to the box
                    or they overflow it and push the labels out of line. -->

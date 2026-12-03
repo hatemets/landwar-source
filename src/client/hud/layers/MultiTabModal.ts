@@ -164,8 +164,9 @@ export class MultiTabModal extends LitElement implements Controller {
           <div class="w-full bg-gray-700 rounded-full h-2 mb-4">
             <div
               class="bg-red-500 h-2 rounded-full transition-all duration-1000 ease-linear w-(--width)"
-              style="--width: ${(this.countdown / (this.duration / 1000)) *
-              100}%"
+              style="--width: ${
+                (this.countdown / (this.duration / 1000)) * 100
+              }%"
             ></div>
           </div>
 

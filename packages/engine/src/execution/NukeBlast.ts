@@ -4,9 +4,11 @@ import {
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { NukeMagnitude } from "@openfront/engine-lib/configuration/Config";
 import { atan2 } from "@openfront/engine-lib/DetMath";
+import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { zPlayerRef, zTile } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
@@ -35,7 +37,7 @@ export function blastTiles(
   center: TileRef,
   magnitude: NukeMagnitude,
   rand: PseudoRandom,
-): Set<TileRef> {
+): ReadonlyTileSet {
   const inner2 = magnitude.inner * magnitude.inner;
   const outer2 = magnitude.outer * magnitude.outer;
 
@@ -70,7 +72,7 @@ export function blastTiles(
   const cy = mg.y(center);
   const outer = magnitude.outer;
 
-  const result = new Set<TileRef>();
+  const result = new TileSet();
   const x0 = Math.max(0, cx - outer);
   const y0 = Math.max(0, cy - outer);
   const x1 = Math.min(mg.width() - 1, cx + outer);
@@ -107,7 +109,7 @@ export function blastTiles(
 export function applyBlast(
   mg: Game,
   center: TileRef,
-  tiles: Set<TileRef>,
+  tiles: ReadonlyTileSet,
   deathType: NukeType,
   outer: number,
   attacker: Player | null,

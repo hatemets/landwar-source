@@ -13,6 +13,7 @@ export const CloseCode = {
   WrongWorker: 4007,
   GameStarted: 4008,
   RankedLimitReached: 4100,
+  ModeRetired: 4104,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];
@@ -33,6 +34,7 @@ export const CloseReason = {
   InvalidToken: "close_reason.invalid_token",
   Banned: "close_reason.banned",
   TurnstileFailed: "close_reason.turnstile_failed",
+  TurnstilePassRequired: "close_reason.turnstile_pass_required",
   LoginRequired: "close_reason.login_required",
   AccountLookupFailed: "close_reason.account_lookup_failed",
   Forbidden: "close_reason.forbidden",
@@ -40,6 +42,7 @@ export const CloseReason = {
   GameNotFound: "close_reason.game_not_found",
   CannotJoin: "close_reason.cannot_join",
   NotAllowlisted: "close_reason.not_allowlisted",
+  ModeRetired: "close_reason.mode_retired",
   LobbyFull: "close_reason.lobby_full",
   WrongWorker: "close_reason.wrong_worker",
   InternalError: "close_reason.internal_error",

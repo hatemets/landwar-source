@@ -14,8 +14,8 @@ import {
 import { track } from "../../Analytics";
 import { ClientEnv } from "../../ClientEnv";
 import { useNativeShare } from "../../components/ProfileShare";
-import { matchmakingModeFor } from "../../MatchmakingModes";
 import { Controller } from "../../Controller";
+import { matchmakingModeFor } from "../../MatchmakingModes";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
 import { SendWinnerEvent } from "../../Transport";
 import { GameView } from "../../view";
@@ -62,38 +62,56 @@ export class WinModal extends LitElement implements Controller {
   render() {
     return html`
       <div
-        class="${this.isVisible
-          ? "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gray-900 p-6 shrink-0 rounded-lg z-[10010] text-white w-[min(90vw,700px)] max-w-[90%] max-h-[90dvh] overflow-hidden flex flex-col"
-          : "hidden"}"
+        class="${
+          this.isVisible
+            ? "fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gray-900 p-6 shrink-0 rounded-lg z-[10010] text-white w-[min(90vw,700px)] max-w-[90%] max-h-[90dvh] overflow-hidden flex flex-col"
+            : "hidden"
+        }"
       >
-        ${this.art
-          ? html`<img
-              class="mx-auto mb-2 size-72 shrink-0 select-none"
-              src=${assetUrl(
-                this.art === "win"
-                  ? "images/illustrations/Trophy.webp"
-                  : "images/illustrations/Defeat.webp",
-              )}
-              alt=""
-              aria-hidden="true"
-              draggable="false"
-            />`
-          : null}
+        ${
+          this.art
+            ? html`<img
+                class="mx-auto mb-2 size-72 shrink-0 select-none"
+                src=${assetUrl(
+                  this.art === "win"
+                    ? "images/illustrations/Trophy.webp"
+                    : "images/illustrations/Defeat.webp",
+                )}
+                alt=""
+                aria-hidden="true"
+                draggable="false"
+              />`
+            : null
+        }
         <h2
           class="m-0 mb-4 text-xl font-semibold text-center text-white shrink-0"
         >
           ${this._title || ""}
         </h2>
-        ${this.replayShareable
-          ? html`<button
-              type="button"
-              data-win-action="share-replay"
-              class="win-share mx-auto shrink-0"
-              @click=${() => void this.shareReplay()}
-            >
-              ${translateText("win_modal.share_replay")}
-            </button>`
-          : null}
+        ${
+          this.replayShareable
+            ? html`<button
+                type="button"
+                data-win-action="share-replay"
+                class="win-share mx-auto shrink-0"
+                @click=${() => void this.shareReplay()}
+              >
+                ${translateText("win_modal.share_replay")}
+              </button>`
+            : null
+        }
+        ${
+          this.canInviteFriends()
+            ? html`<button
+                type="button"
+                data-win-action="friends"
+                class="win-action win-action-main mt-3 w-full shrink-0"
+                @click=${() => this._handlePlayWithFriends()}
+              >
+                ${translateText("landwar_ui.play_with_friends")}
+              </button>`
+            : null
+        }
         <!-- Leaving is the quieter action, on the left; staying in the game
              is the main one, on the right. -->
         <div class="mt-4 flex flex-wrap justify-between gap-3 shrink-0">
@@ -103,14 +121,16 @@ export class WinModal extends LitElement implements Controller {
             () => this._handleExit(),
             "exit",
           )}
-          ${this.isRankedGame
-            ? this.actionButton(
-                "main",
-                translateText("win_modal.requeue"),
-                () => this._handleRequeue(),
-                "requeue",
-              )
-            : null}
+          ${
+            this.isRankedGame
+              ? this.actionButton(
+                  "main",
+                  translateText("win_modal.requeue"),
+                  () => this._handleRequeue(),
+                  "requeue",
+                )
+              : null
+          }
           ${this.actionButton(
             "main",
             this.game?.myPlayer()?.isAlive()
@@ -201,7 +221,7 @@ export class WinModal extends LitElement implements Controller {
       this.game.config().gameConfig().rankedType !== undefined;
     if (!this.endTracked) {
       this.endTracked = true;
-      track("match_ended", {
+      track("player_match_ended", {
         game_id: this.game.gameID(),
         result: this.art ?? (this.isWin ? "win" : "none"),
         ranked: this.isRankedGame,
@@ -220,6 +240,23 @@ export class WinModal extends LitElement implements Controller {
   private _handleExit() {
     this.hide();
     window.location.href = homeHref();
+  }
+
+  // A private game is with friends already.
+  private canInviteFriends(): boolean {
+    const config = this.game?.config();
+    return (
+      config !== undefined &&
+      !config.isReplay() &&
+      config.gameConfig().gameType !== GameType.Private
+    );
+  }
+
+  // Leaves for the menu, which opens a new private lobby (see Main).
+  private _handlePlayWithFriends() {
+    this.hide();
+    track("play_clicked", { mode: "friends_end" });
+    window.location.href = `${homeHref()}?friends`;
   }
 
   // A decided game the server archives: multiplayer only, since singleplayer

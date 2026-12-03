@@ -47,22 +47,24 @@ export class ToggleInputCard extends LitElement {
     return html`<div class="setup-number-field">
       <label class="setup-number-row ${this.checked ? "is-active" : ""}"
         ><span
-          >${translateText(this.labelKey)}${this.checked &&
-          Number(this.inputValue) === 0 &&
-          this.zeroLabel
-            ? html`<small>${this.zeroLabel}</small>`
-            : nothing}</span
+          >${translateText(this.labelKey)}${
+            this.checked && Number(this.inputValue) === 0 && this.zeroLabel
+              ? html`<small>${this.zeroLabel}</small>`
+              : nothing
+          }</span
         ><input
           type=${this.inputType}
           id=${this.inputId ?? nothing}
           min=${this.inputMin ?? nothing}
           max=${this.inputMax ?? nothing}
           step=${this.inputStep ?? 1}
-          .value=${this.editing || this.invalid
-            ? this.draft
-            : this.checked
-              ? String(this.inputValue ?? "")
-              : ""}
+          .value=${
+            this.editing || this.invalid
+              ? this.draft
+              : this.checked
+                ? String(this.inputValue ?? "")
+                : ""
+          }
           aria-label=${this.inputAriaLabel ?? translateText(this.labelKey)}
           aria-invalid=${this.invalid}
           placeholder=${this.inputPlaceholder ?? "—"}
@@ -81,18 +83,20 @@ export class ToggleInputCard extends LitElement {
             this.editing = false;
           }}
           @keydown=${this.onKeyDown} /></label
-      >${this.invalid
-        ? html`<p class="field-error" role="alert">
-            ${translateText(
-              this.inputMin !== undefined && this.inputMax !== undefined
-                ? "landwar_ui.valid_range"
-                : this.inputMin !== undefined
-                  ? "landwar_ui.valid_min"
-                  : "landwar_ui.valid_number",
-              { min: this.inputMin ?? "", max: this.inputMax ?? "" },
-            )}
-          </p>`
-        : nothing}
+      >${
+        this.invalid
+          ? html`<p class="field-error" role="alert">
+              ${translateText(
+                this.inputMin !== undefined && this.inputMax !== undefined
+                  ? "landwar_ui.valid_range"
+                  : this.inputMin !== undefined
+                    ? "landwar_ui.valid_min"
+                    : "landwar_ui.valid_number",
+                { min: this.inputMin ?? "", max: this.inputMax ?? "" },
+              )}
+            </p>`
+          : nothing
+      }
     </div>`;
   }
 }

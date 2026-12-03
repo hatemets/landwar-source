@@ -37,7 +37,7 @@ export const InternalGameInfoSchema = PublicGameInfoSchema.extend({
   numFillers: z.number().optional(),
 });
 
-export const InternalPublicGamesSchema = z.object({
+const InternalPublicGamesSchema = z.object({
   serverTime: z.number(),
   games: z.partialRecord(PublicGameTypeSchema, z.array(InternalGameInfoSchema)),
 });

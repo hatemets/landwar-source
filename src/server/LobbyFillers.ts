@@ -3,8 +3,8 @@ import {
   HumansVsNations,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, MAX_LOBBY_FILLERS } from "@openfront/engine-api/Schemas";
-import { PublicGameType } from "@openfront/shared/WireSchemas";
 import { generateID } from "@openfront/shared/SharedUtil";
+import { PublicGameType } from "@openfront/shared/WireSchemas";
 
 // A seat the server fills in a public lobby, so a newcomer never waits in an
 // empty one. It is listed in the lobby like a player and plays as a nation

@@ -1,0 +1,70 @@
+import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import {
+  canUseScenarioEditor,
+  parseScenarioEditorHash,
+  scenarioEditorHash,
+} from "../../../src/client/scenario/ScenarioEditorRoute";
+
+describe("the scenario editor's hash", () => {
+  test("opens the start screen with no draft", () => {
+    expect(parseScenarioEditorHash("#scenario-editor")).toEqual({
+      draft: null,
+    });
+  });
+
+  test("names a draft", () => {
+    expect(parseScenarioEditorHash("#scenario-editor=AbCd1234")).toEqual({
+      draft: "AbCd1234",
+    });
+  });
+
+  test("isn't ours otherwise", () => {
+    for (const hash of [
+      "",
+      "#",
+      "#scenario-editor=",
+      "#scenario-editor=no/good",
+      "#scenario-editor=short",
+      "#scenario-editorX",
+      "#replay-viewer=AbCd1234",
+    ]) {
+      expect(parseScenarioEditorHash(hash)).toBeNull();
+    }
+  });
+
+  test("round-trips", () => {
+    for (const draft of [null, "AbCd1234"]) {
+      expect(parseScenarioEditorHash(scenarioEditorHash(draft))).toEqual({
+        draft,
+      });
+    }
+  });
+});
+
+describe("canUseScenarioEditor", () => {
+  const userMe = (player: { scenarioEditor?: boolean; flares?: string[] }) =>
+    ({ user: {}, player: { publicId: "p", ...player } }) as UserMeResponse;
+
+  test("is false signed out", () => {
+    expect(canUseScenarioEditor(false)).toBe(false);
+  });
+
+  test("follows the API's scenarioEditor when it sends one", () => {
+    expect(canUseScenarioEditor(userMe({ scenarioEditor: true }))).toBe(true);
+    expect(canUseScenarioEditor(userMe({ scenarioEditor: false }))).toBe(false);
+    // The field wins over the flare list: the API counts only granted flares.
+    expect(
+      canUseScenarioEditor(
+        userMe({ scenarioEditor: false, flares: ["scenario_editor"] }),
+      ),
+    ).toBe(false);
+  });
+
+  test("falls back to the flare on an API without the field", () => {
+    expect(canUseScenarioEditor(userMe({}))).toBe(false);
+    expect(canUseScenarioEditor(userMe({ flares: ["other"] }))).toBe(false);
+    expect(
+      canUseScenarioEditor(userMe({ flares: ["other", "scenario_editor"] })),
+    ).toBe(true);
+  });
+});

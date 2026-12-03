@@ -9,7 +9,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { SendPlayerReportEvent } from "../../Transport";
 import { translateText } from "../../Utils";
 import { PlayerView } from "../../view";
-import { menuIcon } from "../../components/ui/MenuIcon";
+import { HUD_ICON_BUTTON } from "../HudModal";
 const reportIcon = assetUrl("images/SirenIconWhite.svg");
 
 // Picks a reason and files a report against `target` with the game server,
@@ -70,7 +70,7 @@ export class PlayerReportModal extends LitElement {
     return html`
       <div class="absolute inset-0 z-1200 flex items-center justify-center p-4">
         <div
-          class="absolute inset-0 bg-black/60 rounded-lg"
+          class="absolute inset-0 bg-black/60 rounded-hud-modal"
           @click=${() => this.closeModal()}
         ></div>
 
@@ -83,7 +83,7 @@ export class PlayerReportModal extends LitElement {
           @keydown=${this.handleKeydown}
         >
           <div
-            class="rounded-lg bg-gray-900 p-6 max-h-[90vh] text-gray-200"
+            class="hud-modal p-5 max-h-[calc(90vh/var(--hud-zoom,1))] text-zinc-200"
             @click=${(e: MouseEvent) => e.stopPropagation()}
           >
             <div class="mb-3 flex items-center justify-between relative">
@@ -105,11 +105,11 @@ export class PlayerReportModal extends LitElement {
               <button
                 type="button"
                 @click=${() => this.closeModal()}
-                class="absolute -top-3 -right-3 flex h-7 w-7 items-center justify-center rounded-md bg-gray-800 text-white hover:bg-gray-700 transition-colors focus-visible:outline-2 focus-visible:outline-malibu-blue"
+                class=${HUD_ICON_BUTTON}
                 aria-label=${translateText("common.close")}
                 title=${translateText("common.close")}
               >
-                ${menuIcon("x", "size-4")}
+                <of-icon name="close" size="16"></of-icon>
               </button>
             </div>
 

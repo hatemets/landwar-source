@@ -37,6 +37,7 @@ export class BorderStampPass {
   private uAltView: WebGLUniformLocation;
   private uSmoothEdges: WebGLUniformLocation;
   private uBorderBand: WebGLUniformLocation;
+  private uHighlightOwner: WebGLUniformLocation;
 
   private vao: WebGLVertexArrayObject;
   private tileTex: WebGLTexture;
@@ -45,6 +46,7 @@ export class BorderStampPass {
   private defenseCoverageTex: WebGLTexture | null = null;
   private affiliationTex: WebGLTexture | null = null;
   private altView = false;
+  private highlightOwner = 0;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -95,6 +97,10 @@ export class BorderStampPass {
     this.uAltView = gl.getUniformLocation(this.program, "uAltView")!;
     this.uSmoothEdges = gl.getUniformLocation(this.program, "uSmoothEdges")!;
     this.uBorderBand = gl.getUniformLocation(this.program, "uBorderBand")!;
+    this.uHighlightOwner = gl.getUniformLocation(
+      this.program,
+      "uHighlightOwner",
+    )!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTileTex"), 0);
@@ -112,8 +118,13 @@ export class BorderStampPass {
   setAffiliationTex(tex: WebGLTexture): void {
     this.affiliationTex = tex;
   }
+  /** Set defense coverage mask texture (dashed coverage pattern). */
   setDefenseCoverageTex(tex: WebGLTexture): void {
     this.defenseCoverageTex = tex;
+  }
+  /** Set the highlighted player's ownerID (0 = none) for dynamic border brightening. */
+  setHighlightOwner(ownerID: number): void {
+    this.highlightOwner = ownerID;
   }
 
   /** Draw borders + defense checkerboard. Blending must be enabled. */
@@ -124,6 +135,7 @@ export class BorderStampPass {
     gl.useProgram(this.program);
     gl.uniformMatrix3fv(this.uCam, false, cameraMatrix);
     gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
+    gl.uniform1ui(this.uHighlightOwner, this.highlightOwner);
     gl.uniform1f(this.uHighlightBrighten, mo.highlightBrighten);
     gl.uniform1f(this.uDefenseCheckerDarken, mo.defenseCheckerDarken);
     gl.uniform1f(this.uEmbargoTintRatio, mo.embargoTintRatio);

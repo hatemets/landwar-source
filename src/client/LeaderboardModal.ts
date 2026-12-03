@@ -112,8 +112,9 @@ export class LeaderboardModal extends BaseModal {
       <div class="flex-1 min-h-0 h-full">
         <leaderboard-player-list
           class="h-full"
-          .rankedType=${this.rankedTypeFor(this.activeTab) ??
-          this.lastRankedType}
+          .rankedType=${
+            this.rankedTypeFor(this.activeTab) ?? this.lastRankedType
+          }
         ></leaderboard-player-list>
       </div>
     `;

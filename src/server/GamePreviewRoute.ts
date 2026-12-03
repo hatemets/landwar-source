@@ -4,9 +4,9 @@ import { GameInfo } from "@openfront/shared/WireSchemas";
 import type { Express, Request } from "express";
 import type { Logger } from "winston";
 import { z } from "zod";
+import { publicOrigin } from "./auth/config";
 import { db } from "./db";
 import type { GameManager } from "./GameManager";
-import { publicOrigin } from "./auth/config";
 import {
   buildPreview,
   ExternalGameInfo,
@@ -48,7 +48,7 @@ export function registerGamePreviewRoute(opts: {
   const fetchPublicGameInfo = async (
     gameID: string,
   ): Promise<ExternalGameInfo | null> => {
-    if (!gameIDSchema.safeParse(gameID).success) return null;
+    if (!gameIDSchema.validate(gameID)) return null;
 
     try {
       const record = await loadGameRecord(db().db, gameID);

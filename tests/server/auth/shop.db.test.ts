@@ -8,9 +8,9 @@ import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSession } from "../../../src/server/auth/sessions";
-import { googleUser } from "../../util/TestUsers";
 import { saveGameRecord } from "../../../src/server/GameStore";
 import { FLAGS, PALETTES, PATTERNS } from "../../../src/server/shop/catalog";
+import { googleUser } from "../../util/TestUsers";
 import { sampleRecord } from "../GameStore.fixture";
 
 // Runs only when TEST_DATABASE_URL is set. It drives the real shop routes.

@@ -43,7 +43,10 @@ function makeGame(opts: {
     updatesSinceLastTick: () => ({ [GameUpdateType.Win]: [winUpdate] }),
     playerByClientID: () => opts.winnerPlayer,
     gameID: () => "game-1",
-    config: () => ({ gameConfig: () => ({ rankedType: undefined }) }),
+    config: () => ({
+      isReplay: () => false,
+      gameConfig: () => ({ rankedType: undefined }),
+    }),
   } as unknown as GameView;
 }
 
@@ -140,7 +143,7 @@ describe("WinModal tick win handling", () => {
     setup(makeGame({ winner: ["team", "Blue"], myTeam: "Blue" }));
     document.body.appendChild(modal!);
 
-    void modal!.show();
+    modal!.show();
     await modal!.updateComplete;
 
     expect(modal!.isVisible).toBe(true);
@@ -152,21 +155,22 @@ describe("WinModal tick win handling", () => {
   it("puts leaving on the left and staying on the right, and staying closes the modal", async () => {
     setup(makeGame({ winner: ["team", "Blue"], myTeam: "Blue" }));
     document.body.appendChild(modal!);
-    void modal!.show();
+    modal!.show();
     await modal!.updateComplete;
 
     const actions = [
       ...modal!.querySelectorAll<HTMLButtonElement>("[data-win-action]"),
     ];
     expect(actions.map((b) => b.getAttribute("data-win-action"))).toEqual([
+      "friends",
       "exit",
       "keep",
     ]);
     // Leaving is the quiet button, staying the main one.
-    expect(actions[0].classList.contains("win-action-quiet")).toBe(true);
-    expect(actions[1].classList.contains("win-action-main")).toBe(true);
+    expect(actions[1].classList.contains("win-action-quiet")).toBe(true);
+    expect(actions[2].classList.contains("win-action-main")).toBe(true);
 
-    actions[1].click();
+    actions[2].click();
     await modal!.updateComplete;
     expect(modal!.isVisible).toBe(false);
   });

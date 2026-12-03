@@ -1,6 +1,6 @@
 import { runMigrations } from "@kleopolis/db/migrate";
 import { GameEnv } from "@openfront/shared/configuration/Env";
-import cluster from "cluster";
+import cluster, { Worker } from "cluster";
 import crypto from "crypto";
 import express from "express";
 import rateLimit from "express-rate-limit";
@@ -10,6 +10,7 @@ import { fileURLToPath } from "url";
 import { databaseUrl } from "./auth/config";
 import { registerAuthRoutes } from "./auth/routes";
 import { registerUsernameRoutes } from "./auth/usernameRoutes";
+import { TRUSTED_PROXY_HOPS } from "./ClientIp";
 import {
   applyCheckinState,
   CHECKIN_INTERVAL_MS,
@@ -19,7 +20,6 @@ import {
   registeredSite,
   sendCheckin,
 } from "./ClusterCheckin";
-import { TRUSTED_PROXY_HOPS } from "./ClientIp";
 import { registerClusterListRoute } from "./ClusterListRoute";
 import { registerFriendsRoutes } from "./friends/routes";
 import {
@@ -35,10 +35,10 @@ import { setNoStoreHeaders } from "./NoStoreHeaders";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
 import { startPolling } from "./PollingLoop";
 import { renderAppShell } from "./RenderHtml";
+import { registerSeoPages } from "./SeoPages";
 import { registerServedConfigRoutes } from "./ServedConfigRoutes";
 import { ServerEnv } from "./ServerEnv";
 import { sendShellPage } from "./ShellPageMeta";
-import { registerSeoPages } from "./SeoPages";
 import { registerShopRoutes } from "./shop/routes";
 import { registerSitemapRoutes } from "./SitemapRoute";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
@@ -176,40 +176,82 @@ export async function startMaster() {
     client.start();
   }
 
-  // Fork workers
-  for (let i = 0; i < ServerEnv.numWorkers(); i++) {
+  // A worker that dies within this long of being forked counts as a
+  // startup crash; one that stayed up at least this long is treated as
+  // healthy, restarts immediately, and clears its backoff.
+  const STARTUP_CRASH_MS = 30_000;
+  const BACKOFF_CAP_MS = 30_000;
+
+  // Map each cluster Worker to the WORKER_ID it was forked with, plus the
+  // fork time. A Worker's env is not readable after exit (worker.process
+  // has no .env), so the id must be captured here, at fork time.
+  const forkedWorkers = new Map<Worker, { id: number; forkedAt: number }>();
+
+  // Consecutive startup crashes per worker id, driving the backoff delay.
+  const startupCrashes = new Map<number, number>();
+
+  const forkWorker = (workerId: number): Worker => {
     const worker = cluster.fork({
-      WORKER_ID: i,
-      INSTANCE_ID,
-    });
-
-    lobbyService.registerWorker(i, worker);
-    log.info(`Started worker ${i} (PID: ${worker.process.pid})`);
-  }
-
-  // Handle worker crashes
-  cluster.on("exit", (worker, code, signal) => {
-    const workerId = (worker as any).process?.env?.WORKER_ID;
-    if (workerId === undefined) {
-      log.error(`worker crashed could not find id`);
-      return;
-    }
-
-    const workerIdNum = parseInt(workerId);
-    lobbyService.removeWorker(workerIdNum);
-
-    log.warn(
-      `Worker ${workerId} (PID: ${worker.process.pid}) died with code: ${code} and signal: ${signal}`,
-    );
-    log.info(`Restarting worker ${workerId}...`);
-
-    // Restart the worker with the same ID
-    const newWorker = cluster.fork({
       WORKER_ID: workerId,
       INSTANCE_ID,
     });
 
-    lobbyService.registerWorker(workerIdNum, newWorker);
+    forkedWorkers.set(worker, { id: workerId, forkedAt: Date.now() });
+    lobbyService.registerWorker(workerId, worker);
+    return worker;
+  };
+
+  // Fork workers
+  for (let i = 0; i < ServerEnv.numWorkers(); i++) {
+    const worker = forkWorker(i);
+    log.info(`Started worker ${i} (PID: ${worker.process.pid})`);
+  }
+
+  // Handle worker crashes. A worker that dies during startup may crash on
+  // boot again (bad env, bad file), so its restart is delayed with an
+  // exponential backoff (1s doubling, capped) to avoid fork-looping many
+  // times a second. Normal crashes restart straight away, and the backoff
+  // resets once a worker has stayed up past STARTUP_CRASH_MS.
+  cluster.on("exit", (worker, code, signal) => {
+    const info = forkedWorkers.get(worker);
+    forkedWorkers.delete(worker);
+    if (info === undefined) {
+      log.error(`worker crashed could not find id`);
+      return;
+    }
+
+    const workerId = info.id;
+    const uptimeMs = Date.now() - info.forkedAt;
+
+    lobbyService.removeWorker(workerId);
+
+    log.warn(
+      `Worker ${workerId} (PID: ${worker.process.pid}) died with code: ${code} and signal: ${signal}`,
+    );
+
+    if (uptimeMs < STARTUP_CRASH_MS) {
+      const crashes = (startupCrashes.get(workerId) ?? 0) + 1;
+      startupCrashes.set(workerId, crashes);
+      const delayMs = Math.min(1_000 * 2 ** (crashes - 1), BACKOFF_CAP_MS);
+      log.warn(
+        `Worker ${workerId} died during startup (${uptimeMs}ms after fork, crash #${crashes}); delaying restart by ${delayMs}ms`,
+      );
+      setTimeout(() => {
+        log.info(`Restarting worker ${workerId}...`);
+        const newWorker = forkWorker(workerId);
+        log.info(
+          `Restarted worker ${workerId} (New PID: ${newWorker.process.pid})`,
+        );
+      }, delayMs);
+      return;
+    }
+
+    // Stayed up past STARTUP_CRASH_MS: a normal crash, restart straight
+    // away and reset this slot's backoff.
+    startupCrashes.delete(workerId);
+    log.info(`Restarting worker ${workerId}...`);
+
+    const newWorker = forkWorker(workerId);
     log.info(
       `Restarted worker ${workerId} (New PID: ${newWorker.process.pid})`,
     );
@@ -247,11 +289,11 @@ export async function startMaster() {
       applyCheckinState(result, (active) => lobbyService.setActive(active));
     }, CHECKIN_INTERVAL_MS);
 
-    // Public-lobby rotation weight overrides set in the API. Until the first
-    // fetch lands, and while it keeps failing, the last known weights (or the
-    // build's info.json) stay in effect.
+    // Public-lobby rotation weights from the API. Until the first fetch
+    // lands every map has DEFAULT_MAP_WEIGHT; while it keeps failing, the last
+    // known weights stay in effect.
     startPolling(async () => {
-      playlist.setWeightOverrides(await fetchMapWeights());
+      playlist.setWeights(await fetchMapWeights());
     }, MAP_WEIGHTS_POLL_MS);
   }
 }

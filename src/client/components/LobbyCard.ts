@@ -1,4 +1,8 @@
-import { GameMapType } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  GameMapId,
+  GameMapType,
+} from "@openfront/engine-api/game/GameTypes";
 import { PublicGameInfo } from "@openfront/shared/WireSchemas";
 import { html, nothing, TemplateResult } from "lit";
 import { terrainMapFileLoader } from "../TerrainMapFileLoader";
@@ -30,8 +34,9 @@ class MapAspectRatioCache {
    * Fetch the ratio for `mapType` if it isn't known yet, calling `onLoaded`
    * once it lands so the caller can re-render. Safe to call every render.
    */
-  ensure(mapType: GameMapType | undefined, onLoaded: () => void): void {
-    if (mapType === undefined) return;
+  ensure(mapType: GameMapId | undefined, onLoaded: () => void): void {
+    // A scenario lobby's Custom map has no manifest to fetch.
+    if (mapType === undefined || mapType === CustomGameMap) return;
     if (this.ratios.has(mapType) || this.pending.has(mapType)) return;
     this.pending.add(mapType);
     terrainMapFileLoader
@@ -69,6 +74,12 @@ export interface LobbyCardOptions {
   heightClass?: string;
   /** Extra setting tags after the modifiers, e.g. a hosted lobby's settings. */
   tags?: (string | LobbyCardIconTag)[];
+  /**
+   * A scenario lobby, shown by the scenario's name and thumbnail rather than
+   * the Custom map. The caller fetches them, so the homepage doesn't load
+   * the scenario API.
+   */
+  scenario?: { name: string; thumbnailUrl: string };
 }
 
 /** A setting drawn as an icon and a short value; `label` is its tooltip. */
@@ -84,6 +95,16 @@ export interface LobbyCardIconTag {
  * line box and renders short and low.
  */
 const BADGE = "rounded-full bg-black/70";
+
+// A scenario's thumbnail 404s once the scenario is deleted: hide it rather
+// than show a broken image. The card's <img> is reused for the next lobby,
+// so a src that loads shows it again.
+const showImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = false;
+};
+const hideImage = (e: Event) => {
+  (e.currentTarget as HTMLImageElement).hidden = true;
+};
 
 /** Extreme aspect ratios (Amazon River is ~20:1) show whole rather than cropped. */
 function fitsByContain(mapType: GameMapType): boolean {
@@ -103,9 +124,10 @@ export function lobbyCard({
   disabled = false,
   blocked = false,
   tags = [],
+  scenario,
 }: LobbyCardOptions): TemplateResult {
   const mapType = lobby.gameConfig!.gameMap as GameMapType;
-  const mapName = getMapName(lobby.gameConfig?.gameMap);
+  const mapName = scenario?.name ?? getMapName(lobby.gameConfig?.gameMap);
   // A featured lobby names itself; the map drops to the subtitle line.
   const title = (lobby.featured ? lobby.label : undefined) ?? mapName;
   const subtitleLine =
@@ -173,8 +195,13 @@ export function lobbyCard({
       class="menu-lobby-card group @container relative block w-full text-left ${state}"
     >
       <img
-        src=${terrainMapFileLoader.getMapData(mapType).webpPath}
+        src=${
+          scenario?.thumbnailUrl ??
+          terrainMapFileLoader.getMapData(mapType).webpPath
+        }
         alt=${mapName ?? mapType}
+        @load=${showImage}
+        @error=${hideImage}
         draggable="false"
         class="menu-lobby-card__image pointer-events-none select-none ${image}"
       />
@@ -191,28 +218,34 @@ export function lobbyCard({
             d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM14.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.62 16.23a1.24 1.24 0 0 1-.7-1.29 6.1 6.1 0 0 1 12.16 0c.06.53-.22 1.04-.7 1.29A11.94 11.94 0 0 1 7 17.5c-1.93 0-3.75-.46-5.38-1.27ZM14.25 15.5h-.05c.03-.27.04-.55.02-.84a7.58 7.58 0 0 0-1.55-4.06 4.5 4.5 0 0 1 6.21 3.95 1 1 0 0 1-.5.9 9.92 9.92 0 0 1-4.13 1.05Z"
           /></svg
       ></span>
-      ${timeDisplay
-        ? html`<span
-            class="menu-lobby-card__clock ${timeDisplayUppercase
-              ? ""
-              : "normal-case"}"
-            >${timeDisplay}</span
-          >`
-        : nothing}
-      <span class="menu-lobby-card__status">
-        ${timeDisplay
+      ${
+        timeDisplay
           ? html`<span
-              class="menu-lobby-card__time ${timeDisplayUppercase
-                ? ""
-                : "normal-case"}"
+              class="menu-lobby-card__clock ${
+                timeDisplayUppercase ? "" : "normal-case"
+              }"
               >${timeDisplay}</span
             >`
-          : nothing}
-        ${custom
-          ? html`<span class="menu-lobby-card__tag"
-              >${translateText("public_lobby.custom")}</span
-            >`
-          : nothing}
+          : nothing
+      }
+      <span class="menu-lobby-card__status">
+        ${
+          timeDisplay
+            ? html`<span
+                class="menu-lobby-card__time ${
+                  timeDisplayUppercase ? "" : "normal-case"
+                }"
+                >${timeDisplay}</span
+              >`
+            : nothing
+        }
+        ${
+          custom
+            ? html`<span class="menu-lobby-card__tag"
+                >${translateText("public_lobby.custom")}</span
+              >`
+            : nothing
+        }
         ${gold.length > 0 ? goldTag(gold) : nothing}
         ${iconModifiers.map((m) => {
           const label = translateText(m.badgeKey, m.badgeParams);
@@ -247,7 +280,7 @@ export function lobbyCard({
                 >${TAG_ICONS[t.icon]()}${t.text}</span
               >`,
         )}
-        ${custom ? customInfoIcon(lobby) : nothing}
+        ${custom ? customInfoIcon(lobby, scenario !== undefined) : nothing}
       </span>
     </button>
   `;
@@ -311,9 +344,11 @@ function hoverTip(tips: TagTip[]): (e: Event) => void {
       (t) =>
         html`<div class="flex flex-col gap-0.5">
           <span class="font-semibold">${t.title}</span>
-          ${t.detail
-            ? html`<span class="text-white/80">${t.detail}</span>`
-            : nothing}
+          ${
+            t.detail
+              ? html`<span class="text-white/80">${t.detail}</span>`
+              : nothing
+          }
         </div>`,
     )}
   </div>`;
@@ -388,7 +423,14 @@ const TAG_ICONS: Record<LobbyCardIconTag["icon"], () => TemplateResult> = {
  * player made it and the settings it runs with, since a custom lobby in a
  * public queue otherwise looks like a scheduled game.
  */
-function customInfoIcon(lobby: PublicGameInfo): TemplateResult {
+/**
+ * A scenario's snapshot has its own settings, so a scenario lobby lists only
+ * its cap.
+ */
+function customInfoIcon(
+  lobby: PublicGameInfo,
+  isScenario: boolean,
+): TemplateResult {
   const c = lobby.gameConfig;
   const enabled = translateText("common.enabled");
   const lines: string[] = [];
@@ -397,7 +439,7 @@ function customInfoIcon(lobby: PublicGameInfo): TemplateResult {
       `${translateText("host_modal.list_lobby_max_players")}: ${c.maxPlayers}`,
     );
   }
-  if (c) {
+  if (c && !isScenario) {
     for (const s of notableLobbySettings(c, null)) {
       // Some labels (e.g. game_settings.bots) already end with ": ".
       const label = s.label.replace(/[:\uFF1A\s]+$/u, "");
@@ -413,11 +455,13 @@ function customInfoIcon(lobby: PublicGameInfo): TemplateResult {
   const title = translateText("public_lobby.custom_tooltip_title");
   const tooltip = html`<div class="flex flex-col gap-0.5">
     <span class="font-bold">${title}</span>
-    ${lines.length > 0
-      ? lines.map((l) => html`<span class="text-white/80">${l}</span>`)
-      : html`<span class="text-white/80"
-          >${translateText("public_lobby.custom_default_settings")}</span
-        >`}
+    ${
+      lines.length > 0
+        ? lines.map((l) => html`<span class="text-white/80">${l}</span>`)
+        : html`<span class="text-white/80"
+            >${translateText("public_lobby.custom_default_settings")}</span
+          >`
+    }
   </div>`;
   // Floats in <body> (FloatingTooltip): the card clips its overflow, and so
   // do the modal panels the cards sit in.

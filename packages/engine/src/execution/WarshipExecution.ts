@@ -2,8 +2,8 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
+  zFinite,
   zInt,
-  zNum,
   zPlayerRef,
   zRandom,
   zRef,
@@ -234,7 +234,7 @@ export class WarshipExecution implements Execution {
     const warshipTile = this.warship.tile();
     const warshipComponent = this.mg.getWaterComponent(warshipTile);
     if (warshipComponent === null) {
-      throw new Error(`Warship at tile ${warshipTile} has no water component`);
+      return undefined;
     }
 
     const nearest = findMinimumBy(
@@ -242,10 +242,7 @@ export class WarshipExecution implements Execution {
       (port) => this.mg.euclideanDistSquared(warshipTile, port.tile()),
       (port) => {
         const portComponent = this.mg.getWaterComponent(port.tile());
-        if (portComponent === null) {
-          throw new Error(`Port at tile ${port.tile()} has no water component`);
-        }
-        return portComponent === warshipComponent;
+        return portComponent !== null && portComponent === warshipComponent;
       },
     );
 
@@ -596,7 +593,7 @@ export class WarshipExecution implements Execution {
     const warshipTile = this.warship.tile();
     const warshipComponent = this.mg.getWaterComponent(warshipTile);
     if (warshipComponent === null) {
-      throw new Error(`Warship at tile ${warshipTile} has no water component`);
+      return undefined;
     }
 
     let bestTile: TileRef | undefined = undefined;
@@ -926,7 +923,7 @@ const WarshipExecutionStateSchema = z.object({
   sentShells: z.array(z.object({ target: zRef(), shell: zRef().nullable() })),
   lastManualMoveTickRetreatDisabled: zInt(),
   lastObservedPatrolTile: zTile().optional(),
-  activeHealingRemainder: zNum(),
+  activeHealingRemainder: zFinite(),
   lastEmittedCombat: z.boolean(),
 });
 type WarshipExecutionState = z.infer<typeof WarshipExecutionStateSchema>;

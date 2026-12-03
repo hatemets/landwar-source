@@ -136,16 +136,18 @@ export class WebGLGate extends LitElement {
               ${notes.map((note) => html`<li>${note}</li>`)}
             </ul>
           </section>
-          ${limited
-            ? html`
-                <button
-                  class="mt-5 w-full py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-bold text-white transition-colors"
-                  @click=${() => this.remove()}
-                >
-                  Continue anyway
-                </button>
-              `
-            : null}
+          ${
+            limited
+              ? html`
+                  <button
+                    class="mt-5 w-full py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-bold text-white transition-colors"
+                    @click=${() => this.remove()}
+                  >
+                    Continue anyway
+                  </button>
+                `
+              : null
+          }
         </div>
       </div>
     `;

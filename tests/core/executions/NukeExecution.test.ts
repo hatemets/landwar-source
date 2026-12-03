@@ -5,7 +5,11 @@ import {
   PlayerType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
-import { OTHER_INDEX_DESTROY } from "@openfront/engine-api/StatsSchemas";
+import {
+  BOMB_INDEX_LAND,
+  BOMB_INDEX_LAUNCH,
+  OTHER_INDEX_DESTROY,
+} from "@openfront/engine-api/StatsSchemas";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
 import { MissileSiloExecution } from "@openfront/engine/execution/MissileSiloExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
@@ -406,8 +410,11 @@ describe("NukeExecution", () => {
     expect(waterGame.drainNukeImpacts()).toHaveLength(0);
   });
 
-  test("stacked atom bombs launch staggered and fly on distinct tiles", () => {
-    const silo = player.buildUnit(UnitType.MissileSilo, game.ref(1, 1), {});
+  test("a stacked send leaves its silo as one salvo on one tile", () => {
+    // At default speed the parabola's early points cluster on the launch
+    // tile; a high speed makes the first move leave the silo tile.
+    (game.config() as TestConfig).setDefaultNukeSpeed(20);
+    const silo = player.buildUnit(UnitType.MissileSilo, game.ref(50, 50), {});
     // A silo holds `level` concurrent missiles; raise to 3 so the whole stack launches.
     silo.increaseLevel();
     silo.increaseLevel();
@@ -429,18 +436,17 @@ describe("NukeExecution", () => {
     executeTicks(game, 3);
     expect(player.units(UnitType.AtomBomb)).toHaveLength(3);
 
-    // Each bomb waits one tick longer than the previous, so once all are
-    // moving they trail each other along the same path on distinct tiles.
-    executeTicks(game, 4);
-    const tiles = player.units(UnitType.AtomBomb).map((n) => n.tile());
-    expect(tiles).toHaveLength(3);
-    expect(new Set(tiles).size).toBe(3);
+    // No stagger: every tick, the three bombs share one tile.
+    for (let i = 0; i < 4; i++) {
+      executeTicks(game, 1);
+      const tiles = player.units(UnitType.AtomBomb).map((n) => n.tile());
+      expect(tiles).toHaveLength(3);
+      expect(new Set(tiles).size).toBe(1);
+    }
+    expect(player.units(UnitType.AtomBomb)[0].tile()).not.toBe(silo.tile());
   });
 
-  test("stacked atom bombs across silos fire simultaneously, staggered within each silo", () => {
-    // At default speed the parabola's early points cluster on the launch
-    // tile, so a departed bomb is indistinguishable from a waiting one for
-    // several ticks. A high speed makes the first move leave the silo tile.
+  test("a stacked send across silos flies one salvo per silo", () => {
     (game.config() as TestConfig).setDefaultNukeSpeed(20);
 
     // Away from the map corner — a parabola launched from the corner has a
@@ -464,28 +470,16 @@ describe("NukeExecution", () => {
 
     // Construction completes and each silo claims two of the four nukes.
     executeTicks(game, 3);
-    const atSilo = () =>
-      player
-        .units(UnitType.AtomBomb)
-        .map((n) => n.tile())
-        .filter((t) => t === siloA.tile() || t === siloB.tile());
-    expect(player.units(UnitType.AtomBomb)).toHaveLength(4);
-    expect(atSilo()).toEqual(
-      expect.arrayContaining([siloA.tile(), siloB.tile()]),
-    );
-    expect(atSilo()).toHaveLength(4);
+    const bombs = player.units(UnitType.AtomBomb);
+    expect(bombs).toHaveLength(4);
+    expect(siloA.missileTimerQueue()).toHaveLength(2);
+    expect(siloB.missileTimerQueue()).toHaveLength(2);
 
-    // One tick later the lead bomb of EACH silo has departed — silos fire
-    // simultaneously rather than the second silo waiting on the first.
-    executeTicks(game, 1);
-    const waiting = atSilo();
-    expect(waiting).toHaveLength(2);
-    expect(waiting).toContain(siloA.tile());
-    expect(waiting).toContain(siloB.tile());
-
-    // Next tick the followers depart too.
-    executeTicks(game, 1);
-    expect(atSilo()).toHaveLength(0);
+    // Once both salvos fly, each occupies one tile: two tiles in total.
+    executeTicks(game, 3);
+    const tiles = player.units(UnitType.AtomBomb).map((n) => n.tile());
+    expect(tiles).toHaveLength(4);
+    expect(new Set(tiles).size).toBe(2);
   });
 
   test("stacked bombs beyond loaded silo tubes are dropped, not queued", () => {
@@ -521,7 +515,7 @@ describe("NukeExecution", () => {
     expect(seen.size).toBe(1);
   });
 
-  test("stacked atom bombs launched across successive ticks stagger continuously without overlapping", () => {
+  test("two sends from one silo a tick apart fly as two salvos", () => {
     (game.config() as TestConfig).setDefaultNukeSpeed(20);
 
     const silo = player.buildUnit(UnitType.MissileSilo, game.ref(50, 50), {});
@@ -553,14 +547,28 @@ describe("NukeExecution", () => {
       ),
     );
 
-    // Give all 6 nukes time to depart the silo
     executeTicks(game, 7);
 
-    // Every launched nuke should occupy a distinct tile (no 2 nukes overlapping on same tile)
+    // Each click is one salvo on its own tile, one tick behind the other.
     const nukes = player.units(UnitType.AtomBomb);
     expect(nukes).toHaveLength(6);
     const tiles = nukes.map((n) => n.tile());
-    expect(new Set(tiles).size).toBe(6);
+    expect(new Set(tiles).size).toBe(2);
+  });
+
+  test("records bombLaunch and bombLand stats when targeting an unowned tile", () => {
+    player.buildUnit(UnitType.MissileSilo, game.ref(1, 1), {});
+    const unownedTarget = game.ref(50, 50);
+    expect(game.hasOwner(unownedTarget)).toBe(false);
+
+    game.addExecution(
+      new NukeExecution(UnitType.HydrogenBomb, player, unownedTarget),
+    );
+    executeTicks(game, 200);
+
+    const hbomb = game.stats().getPlayerStats(player)?.bombs?.hbomb;
+    expect(hbomb?.[BOMB_INDEX_LAUNCH]).toBe(1n);
+    expect(hbomb?.[BOMB_INDEX_LAND]).toBe(1n);
   });
 });
 
@@ -665,5 +673,58 @@ describe("NukeExecution kill credit", () => {
     expect(afk.units(UnitType.Warship)).toHaveLength(0);
     expect(enemy.units(UnitType.Warship)).toHaveLength(0);
     expect(warshipsDestroyed(g, launcher)).toBe(1n);
+  });
+});
+
+describe("NukeExecution alliance break threshold", () => {
+  // Uses the real nukeAllianceBreakThreshold. Inner and outer radii are equal,
+  // so every tile in the blast weighs 1.
+  async function allianceWithTiles(
+    nukeType: UnitType.AtomBomb | UnitType.HydrogenBomb,
+    tileCount: number,
+  ) {
+    const g = await setup("big_plains", { infiniteGold: true }, [
+      new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+      new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
+    ]);
+    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+      inner: 50,
+      outer: 50,
+    }));
+    const launcher = g.player("launcher_id");
+    const ally = g.player("ally_id");
+    launcher.conquer(g.ref(1, 1));
+    launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 1), {});
+    launcher.createAllianceRequest(ally)!.accept();
+
+    // A 20-wide strip around the target, all within the blast radius.
+    for (let i = 0; i < tileCount; i++) {
+      ally.conquer(g.ref(90 + (i % 20), 90 + Math.floor(i / 20)));
+    }
+
+    g.addExecution(
+      new NukeExecution(nukeType, launcher, g.ref(100, 100), null),
+    );
+    g.executeNextTick(); // init
+    g.executeNextTick(); // launch
+    return { launcher, ally };
+  }
+
+  test.each([
+    [UnitType.AtomBomb, 150],
+    [UnitType.HydrogenBomb, 1000],
+  ] as const)("%s keeps the alliance at %i allied tiles", async (type, n) => {
+    const { launcher, ally } = await allianceWithTiles(type, n);
+    expect(launcher.isAlliedWith(ally)).toBe(true);
+    expect(launcher.isTraitor()).toBe(false);
+  });
+
+  test.each([
+    [UnitType.AtomBomb, 151],
+    [UnitType.HydrogenBomb, 1001],
+  ] as const)("%s breaks the alliance at %i allied tiles", async (type, n) => {
+    const { launcher, ally } = await allianceWithTiles(type, n);
+    expect(launcher.isAlliedWith(ally)).toBe(false);
+    expect(launcher.isTraitor()).toBe(true);
   });
 });

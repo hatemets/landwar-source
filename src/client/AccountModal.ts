@@ -25,8 +25,8 @@ import "./GameStatsModal";
 import { showInGameAlert } from "./InGameModal";
 import { consumeLinkResult } from "./LinkResult";
 import "./PlayerProfileModal";
-import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { UserSettings } from "./UserSettings";
+import { playerProfileUrl } from "./utilities/PlayerProfileUrl";
 import { currentPagePath, translateText } from "./Utils";
 
 const EMAIL_MASK = "•".repeat(10);
@@ -195,14 +195,16 @@ export class AccountModal extends BaseModal {
 
   private renderStatsTab(): TemplateResult {
     return html`
-      ${this.hasAnyStats()
-        ? html`<player-stats-tree-view
-            .statsTree=${this.statsTree}
-          ></player-stats-tree-view>`
-        : this.renderEmptyState(
-            menuIcon("chart-column", "size-10"),
-            translateText("account_modal.no_stats"),
-          )}
+      ${
+        this.hasAnyStats()
+          ? html`<player-stats-tree-view
+              .statsTree=${this.statsTree}
+            ></player-stats-tree-view>`
+          : this.renderEmptyState(
+              menuIcon("chart-column", "size-10"),
+              translateText("account_modal.no_stats"),
+            )
+      }
     `;
   }
 
@@ -217,9 +219,11 @@ export class AccountModal extends BaseModal {
     return html`
       <player-game-history-view
         .publicId=${publicId}
-        .cachedState=${this.gameHistoryCache?.publicId === publicId
-          ? this.gameHistoryCache
-          : null}
+        .cachedState=${
+          this.gameHistoryCache?.publicId === publicId
+            ? this.gameHistoryCache
+            : null
+        }
         @history-updated=${(e: CustomEvent<PlayerGameHistoryCache>) => {
           this.gameHistoryCache = e.detail;
         }}
@@ -492,7 +496,7 @@ export class AccountModal extends BaseModal {
         if (userMe) {
           this.userMeResponse = userMe;
           if (this.userMeResponse?.player?.publicId) {
-            this.loadPlayerProfile(this.userMeResponse.player.publicId);
+            void this.loadPlayerProfile(this.userMeResponse.player.publicId);
           }
         }
         this.finishLoadingUser(opening);

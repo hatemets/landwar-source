@@ -13,6 +13,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import type { SalvoCard } from "../frame/NukeSalvos";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
   AttackRingInput,
@@ -172,12 +173,24 @@ export class MapRenderer {
   ): void {
     this.renderer?.uploadLiveDelta(tileState, changedTiles);
   }
+  /** Drain all territory drip buckets immediately (used for offline exports and snapshot draws). */
+  flushTileDrip(): void {
+    this.renderer?.flushTileDrip();
+  }
+
+  /** Forward live trail delta (dirty rows or changed tiles) to the GPU renderer. */
   uploadLiveTrailDelta(
     trailState: Uint16Array,
     dirtyRowMin: number,
     dirtyRowMax: number,
+    changedTiles?: readonly number[],
   ): void {
-    this.renderer?.uploadLiveTrailDelta(trailState, dirtyRowMin, dirtyRowMax);
+    this.renderer?.uploadLiveTrailDelta(
+      trailState,
+      dirtyRowMin,
+      dirtyRowMax,
+      changedTiles,
+    );
   }
   /** Upload full tile + trail state without resetting bloom (for live play). */
   uploadTileAndTrailState(
@@ -298,6 +311,13 @@ export class MapRenderer {
   /** Update in-flight nuke target telegraph circles. */
   updateNukeTelegraphs(data: NukeTelegraphData[]): void {
     this.renderer?.updateNukeTelegraphs(data);
+  }
+
+  updateSalvoCards(
+    cards: readonly SalvoCard[],
+    units: ReadonlyMap<number, UnitState>,
+  ): void {
+    this.renderer?.updateSalvoCards(cards, units);
   }
 
   /** Update spawn phase overlay (tile highlights + breathing rings). */

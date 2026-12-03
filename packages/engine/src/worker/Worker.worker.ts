@@ -2,8 +2,13 @@ import {
   ErrorUpdate,
   GameUpdateViewData,
 } from "@openfront/engine-api/game/GameUpdates";
+import { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import {
   AttackClusteredPositionsResultMessage,
+  EditorCommandResultMessage,
+  ExtractSnapshotErrorMessage,
+  ExtractSnapshotResultMessage,
+  HumanDisconnectsResultMessage,
   HumanStatsResultMessage,
   InitErrorMessage,
   InitializedMessage,
@@ -13,6 +18,7 @@ import {
   PlayerBorderTilesResultMessage,
   PlayerBuildablesResultMessage,
   PlayerProfileResultMessage,
+  ReadSnapshotHeaderResultMessage,
   RunTurnsResultMessage,
   SnapshotResultMessage,
   TransportShipSpawnResultMessage,
@@ -23,12 +29,16 @@ import {
   createGameRunnerFromSnapshot,
   GameRunner,
 } from "../GameRunner";
+import { readSnapshotHeader } from "../snapshot/GameSnapshot";
+import { extractSnapshot } from "../snapshot/SnapshotExtractor";
 
 const ctx: Worker = self as any;
 // Where answers go: the page that started this worker, or the port it
 // handed over (connect).
 let out: Pick<MessagePort, "postMessage"> = ctx;
 let gameRunner: Promise<GameRunner> | null = null;
+// Set by init: only the scenario editor's engine takes editor commands.
+let editor = false;
 // Yield threshold; not a backlog cap. Used to avoid monopolizing the worker task
 // and flooding the main thread with messages during catch-up.
 const MAX_TICKS_BEFORE_YIELD = 4;
@@ -144,6 +154,12 @@ function transfersOf(gameUpdates: GameUpdateViewData[]): Transferable[] {
     if (gu.packedNukeImpacts) {
       transfers.push(gu.packedNukeImpacts.buffer);
     }
+    if (gu.packedUnitUpdates) {
+      transfers.push(gu.packedUnitUpdates.buffer);
+    }
+    if (gu.packedMissileTimers) {
+      transfers.push(gu.packedMissileTimers.buffer);
+    }
   }
   return transfers;
 }
@@ -161,22 +177,30 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
       message.port.onmessage = onMessage;
       break;
     case "init":
+      editor = message.editor === true;
       try {
         gameRunner = (
-          message.snapshot !== undefined
-            ? createGameRunnerFromSnapshot(
-                message.gameStartInfo,
-                message.snapshot,
-                message.clientID,
-                message.map,
-                gameUpdate,
+          editor && message.snapshot !== undefined
+            ? // The editing engine is built by replaying the document
+              // (docs/ScenarioEditor.md), never restored from a snapshot.
+              Promise.reject<GameRunner>(
+                new Error("an editor engine can't start from a snapshot"),
               )
-            : createGameRunner(
-                message.gameStartInfo,
-                message.clientID,
-                message.map,
-                gameUpdate,
-              )
+            : message.snapshot !== undefined
+              ? createGameRunnerFromSnapshot(
+                  message.gameStartInfo,
+                  message.snapshot,
+                  message.clientID,
+                  message.map,
+                  gameUpdate,
+                )
+              : createGameRunner(
+                  message.gameStartInfo,
+                  message.clientID,
+                  message.map,
+                  gameUpdate,
+                  editor,
+                )
         ).then(
           (gr) => {
             sendMessage({
@@ -204,6 +228,11 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
       break;
 
     case "turn":
+      // The editing engine never ticks.
+      if (editor) {
+        console.warn("an editor engine doesn't take turns");
+        break;
+      }
       if (!gameRunner) {
         throw new Error("Game runner not initialized");
       }
@@ -219,6 +248,15 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
       break;
 
     case "run_turns": {
+      if (editor) {
+        sendMessage({
+          type: "run_turns_result",
+          id: message.id,
+          gameUpdates: [],
+          error: { errMsg: "an editor engine doesn't take turns" },
+        } as RunTurnsResultMessage);
+        break;
+      }
       if (!gameRunner) {
         throw new Error("Game runner not initialized");
       }
@@ -290,6 +328,7 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
           message.x,
           message.y,
           message.units,
+          message.includeBuildPreview,
         );
         sendMessage({
           type: "player_buildables_result",
@@ -333,6 +372,24 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
         } as HumanStatsResultMessage);
       } catch (error) {
         console.error("Failed to get human stats:", error);
+        throw error;
+      }
+      break;
+    case "human_disconnects":
+      if (!gameRunner) {
+        throw new Error("Game runner not initialized");
+      }
+
+      try {
+        // As human_stats: between drain batches, a tick boundary.
+        const result = (await gameRunner).humanDisconnects();
+        sendMessage({
+          type: "human_disconnects_result",
+          id: message.id,
+          result,
+        } as HumanDisconnectsResultMessage);
+      } catch (error) {
+        console.error("Failed to get human disconnects:", error);
         throw error;
       }
       break;
@@ -421,6 +478,93 @@ async function onMessage(e: MessageEvent<MainThreadMessage>) {
           tick,
         } as SnapshotResultMessage,
         snapshot ? [snapshot.buffer] : [],
+      );
+      break;
+    }
+    case "read_snapshot_header": {
+      // Needs no game: the page asks before it knows what to start.
+      let result: ReadSnapshotHeaderResultMessage;
+      try {
+        result = {
+          type: "read_snapshot_header_result",
+          id: message.id,
+          header: readSnapshotHeader(message.snapshot),
+        };
+      } catch (error) {
+        result = {
+          type: "read_snapshot_header_result",
+          id: message.id,
+          header: null,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      sendMessage(result);
+      break;
+    }
+    case "extract_snapshot": {
+      try {
+        const result = await extractSnapshot({
+          gameStartInfo: message.gameStartInfo,
+          turns: message.turns,
+          mapFiles: message.map,
+          targetTick: message.targetTick,
+          chosenPlayerID: message.chosenPlayerID,
+          localClientID: message.localClientID,
+          difficulty: message.difficulty,
+          newGameID: message.newGameID,
+        });
+        out.postMessage(
+          {
+            type: "extract_snapshot_result",
+            id: message.id,
+            snapshot: result.snapshot,
+            gameStartInfo: result.gameStartInfo,
+            tick: result.tick,
+          } as ExtractSnapshotResultMessage,
+          [result.snapshot.buffer],
+        );
+      } catch (error) {
+        console.error("Failed to extract snapshot:", error);
+        out.postMessage({
+          type: "extract_snapshot_error",
+          id: message.id,
+          error: error instanceof Error ? error.message : String(error),
+        } as ExtractSnapshotErrorMessage);
+      }
+      break;
+    }
+    case "editor_command": {
+      let error: string | undefined;
+      let map: MapFiles | undefined;
+      if (!editor || !gameRunner) {
+        error = "this engine is not in editor mode";
+      } else {
+        try {
+          const gr = await gameRunner;
+          const gameUpdates: GameUpdateViewData[] = [];
+          tickUpdateSink = (gu) => {
+            if ("updates" in gu) gameUpdates.push(gu);
+          };
+          try {
+            map = gr.applyEditorCommand(message.command);
+          } finally {
+            tickUpdateSink = null;
+          }
+          sendGameUpdateBatch(gameUpdates);
+        } catch (e) {
+          error = e instanceof Error ? e.message : String(e);
+        }
+      }
+      out.postMessage(
+        {
+          type: "editor_command_result",
+          id: message.id,
+          ...(error !== undefined ? { error } : {}),
+          ...(map !== undefined ? { map } : {}),
+        } as EditorCommandResultMessage,
+        map !== undefined
+          ? [map.mapBin!.buffer, map.map4xBin!.buffer, map.map16xBin!.buffer]
+          : [],
       );
       break;
     }

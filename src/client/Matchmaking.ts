@@ -1,12 +1,16 @@
-import { CloseCode, isTerminalClose } from "@openfront/shared/CloseCodes";
-import { isCommitLike } from "@openfront/shared/ServerList";
 import type { UserMeResponse } from "@openfront/shared/ApiSchemas";
+import {
+  CloseCode,
+  CloseReason,
+  isTerminalClose,
+} from "@openfront/shared/CloseCodes";
+import { isCommitLike } from "@openfront/shared/ServerList";
 import { html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { ClientEnv } from "src/client/ClientEnv";
 import { responseHasLinkedIdentity } from "./AccountIdentity";
-import { getUserMe } from "./Api";
 import { track } from "./Analytics";
+import { getUserMe } from "./Api";
 import { getPlayToken } from "./Auth";
 import "./components/baseComponents/Button";
 import { BaseModal } from "./components/BaseModal";
@@ -15,12 +19,12 @@ import "./components/Difficulties";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
 import { whenModalLoaded } from "./LazyModals";
+import type { JoinLobbyEvent } from "./Main";
 import {
   MATCHMAKING_MODES,
   OFFERED_MATCHMAKING_MODES,
   type MatchmakingMode,
 } from "./MatchmakingModes";
-import type { JoinLobbyEvent } from "./Main";
 import {
   ensureServerList,
   matchmakingSite,
@@ -56,6 +60,10 @@ export class MatchmakingModal extends BaseModal {
   private practiceTimeout: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private intentionalClose = false;
+  private leaveLobbyOnClose = true;
+  private pendingMatchJoin = false;
+  private checkGeneration = 0;
+  private checkAbortController: AbortController | null = null;
   // Which queue to join; set by Main from the open-matchmaking event
   // before the modal opens.
   public mode: MatchmakingMode = "1v1";
@@ -146,9 +154,11 @@ export class MatchmakingModal extends BaseModal {
               aria-selected=${active}
               ?disabled=${locked && !active}
               @click=${() => this.switchMode(mode)}
-              class="grow px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
-                ? "bg-malibu-blue/20 text-aquarius border border-malibu-blue/30"
-                : "text-white/50 hover:text-white hover:bg-white/5 border border-transparent"}"
+              class="grow px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                active
+                  ? "bg-malibu-blue/20 text-aquarius border border-malibu-blue/30"
+                  : "text-white/50 hover:text-white hover:bg-white/5 border border-transparent"
+              }"
             >
               ${mode}
             </button>
@@ -259,17 +269,31 @@ export class MatchmakingModal extends BaseModal {
       clearInterval(this.gameCheckInterval);
       this.gameCheckInterval = null;
     }
+    this.checkGeneration++;
+    this.checkAbortController?.abort();
+    this.checkAbortController = null;
+    this.leaveLobbyOnClose = true;
+    this.pendingMatchJoin = false;
     this.connected = false;
     this.gameID = null;
     this.intentionalClose = false;
     this.queueSize = null;
     this.reconnectAttempts = 0;
     this.startPracticeTimer();
-    this.connect();
+    void this.connect();
     return true;
   }
 
-  // The lobby writes to every queued socket  // The lobby writes to every queued socket every ~3s (queue-size), so
+  public disarmLeaveOnClose(): void {
+    this.leaveLobbyOnClose = false;
+  }
+
+  public closeWithoutLeaving(): void {
+    this.disarmLeaveOnClose();
+    this.close();
+  }
+
+  // The lobby writes to every queued socket every ~3s (queue-size), so
   // prolonged silence means the connection died without a close frame
   // (locked phone, dropped wifi). Left alone, that leaves a ghost in the
   // queue and games start short-handed — only the client can detect this,
@@ -288,7 +312,7 @@ export class MatchmakingModal extends BaseModal {
       }
       this.connected = false;
       this.queueSize = null;
-      this.connect();
+      void this.connect();
     }, 15000);
   }
 
@@ -379,11 +403,15 @@ export class MatchmakingModal extends BaseModal {
         // otherwise the "searching" message will be shown immediately.
         // Also wait so people who back out immediately aren't added
         // to the matchmaking queue.
+        const jwt = await getPlayToken();
+        if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) {
+          return;
+        }
         const message: MatchmakingJoin = {
           type: "join",
-          jwt: await getPlayToken(),
+          jwt,
         };
-        this.socket.send(JSON.stringify(message));
+        socket.send(JSON.stringify(message));
         this.connected = true;
         // The server starts broadcasting queue-size once we're queued;
         // from here on, silence means the connection is dead.
@@ -436,6 +464,13 @@ export class MatchmakingModal extends BaseModal {
         this.close();
         return;
       }
+      if (event.code === CloseCode.ModeRetired) {
+        // The queue this client asked for no longer exists. Do not retry.
+        this.connected = false;
+        this.close();
+        this.showMatchmakingError(CloseReason.ModeRetired);
+        return;
+      }
       if (isTerminalClose(event.code)) {
         this.connected = false;
         this.close();
@@ -456,6 +491,12 @@ export class MatchmakingModal extends BaseModal {
     // Like a lobby bell, a new matchmaking session starts from the saved
     // default; a cancellation requeue keeps any per-session override.
     this.gameStartAlert.reset();
+    this.checkAbortController?.abort();
+    this.checkAbortController = null;
+    this.leaveLobbyOnClose = true;
+    this.pendingMatchJoin = false;
+    this.gameID = null;
+    this.checkGeneration++;
     const userMe = await getUserMe();
     // Early return if modal was closed during async operation
     if (!this.isModalOpen) {
@@ -488,10 +529,18 @@ export class MatchmakingModal extends BaseModal {
     this.queueSize = null;
     this.reconnectAttempts = 0;
     this.startPracticeTimer();
-    this.connect();
+    void this.connect();
   }
 
   protected onClose(): void {
+    this.checkGeneration++;
+    this.checkAbortController?.abort();
+    this.checkAbortController = null;
+    const shouldLeave = this.leaveLobbyOnClose && this.pendingMatchJoin;
+    const canceledLobbyId = this.gameID;
+    this.pendingMatchJoin = false;
+    this.gameID = null;
+
     this.gameStartAlert.reset();
     this.connected = false;
     this.intentionalClose = true;
@@ -510,59 +559,146 @@ export class MatchmakingModal extends BaseModal {
       clearInterval(this.gameCheckInterval);
       this.gameCheckInterval = null;
     }
-  }
 
-  private async checkGame() {
-    if (this.gameID === null) {
-      return;
-    }
-    // The matched game may carry any server's letter: resolve it through
-    // the API's list (multi-server v2) rather than this page's own map. The
-    // version check waits until the game exists, below: this poll fires
-    // every second and must never navigate.
-    await ensureServerList();
-    const url = `${ClientEnv.gameHttpBase(this.gameID)}/${ClientEnv.gameWorkerPath(this.gameID)}/api/game/${this.gameID}/exists`;
-
-    const response = await fetch(url, {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-    });
-
-    const gameInfo = await response.json();
-
-    if (response.status !== 200) {
-      console.warn(`Error checking game ${this.gameID}: ${response.status}`);
-      return;
-    }
-
-    if (!gameInfo.exists) {
-      console.info(`Game ${this.gameID} does not exist or hasn't started yet`);
-      return;
-    }
-
-    if (this.gameCheckInterval) {
-      clearInterval(this.gameCheckInterval);
-      this.gameCheckInterval = null;
-    }
-
-    // A match is made by rating, not by build, so it can land on a server
-    // running another version. Open the game at that version now: being
-    // bounced at join time costs a page load, which a ranked game's start
-    // deadline does not allow. See docs/MultiServer.md, "Opening a game at
-    // its server's version" (OPE-471).
-    if (redirectToGameVersion(this.gameID)) {
-      return;
-    }
-
-    this.dispatchEvent(
-      new CustomEvent("join-lobby", {
-        detail: {
-          gameID: this.gameID,
-          source: "matchmaking",
-        } as JoinLobbyEvent,
+    if (shouldLeave) {
+      const ev = new CustomEvent("leave-lobby", {
+        detail: canceledLobbyId ? { lobby: canceledLobbyId } : undefined,
         bubbles: true,
         composed: true,
-      }),
-    );
+      });
+      if (this.isConnected) {
+        this.dispatchEvent(ev);
+      } else {
+        document.dispatchEvent(ev);
+      }
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.onClose();
+    super.disconnectedCallback();
+  }
+
+  private static readonly CHECK_GAME_TIMEOUT_MS = 3000;
+
+  private async checkGame() {
+    const targetGameId = this.gameID;
+    const gen = this.checkGeneration;
+    if (
+      this.checkAbortController !== null ||
+      this.pendingMatchJoin ||
+      !this.isModalOpen ||
+      targetGameId === null
+    ) {
+      return;
+    }
+
+    const abort = new AbortController();
+    this.checkAbortController = abort;
+    const timeoutId = setTimeout(() => {
+      abort.abort();
+      if (this.checkAbortController === abort) {
+        this.checkAbortController = null;
+      }
+    }, MatchmakingModal.CHECK_GAME_TIMEOUT_MS);
+    abort.signal.addEventListener("abort", () => clearTimeout(timeoutId), {
+      once: true,
+    });
+    try {
+      // The matched game may carry any server's letter: resolve it through
+      // the API's list (multi-server v2) rather than this page's own map. The
+      // version check waits until the game exists, below: this poll fires
+      // every second and must never navigate.
+      await ensureServerList();
+      if (
+        abort.signal.aborted ||
+        !this.isModalOpen ||
+        this.gameID !== targetGameId ||
+        this.checkGeneration !== gen
+      ) {
+        return;
+      }
+      const url = `${ClientEnv.gameHttpBase(targetGameId)}/${ClientEnv.gameWorkerPath(targetGameId)}/api/game/${targetGameId}/exists`;
+
+      const response = await fetch(url, {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: abort.signal,
+      });
+      if (
+        abort.signal.aborted ||
+        !this.isModalOpen ||
+        this.gameID !== targetGameId ||
+        this.checkGeneration !== gen
+      ) {
+        return;
+      }
+
+      const gameInfo = await response.json();
+      if (
+        abort.signal.aborted ||
+        !this.isModalOpen ||
+        this.gameID !== targetGameId ||
+        this.checkGeneration !== gen
+      ) {
+        return;
+      }
+
+      if (response.status !== 200) {
+        console.warn(`Error checking game ${targetGameId}: ${response.status}`);
+        return;
+      }
+
+      if (!gameInfo.exists) {
+        console.info(
+          `Game ${targetGameId} does not exist or hasn't started yet`,
+        );
+        return;
+      }
+
+      if (this.gameCheckInterval) {
+        clearInterval(this.gameCheckInterval);
+        this.gameCheckInterval = null;
+      }
+
+      // A match is made by rating, not by build, so it can land on a server
+      // running another version. Open the game at that version now: being
+      // bounced at join time costs a page load, which a ranked game's start
+      // deadline does not allow. See docs/MultiServer.md, "Opening a game at
+      // its server's version" (OPE-471).
+      if (redirectToGameVersion(targetGameId)) {
+        return;
+      }
+
+      this.pendingMatchJoin = true;
+      const dispatched = this.dispatchEvent(
+        new CustomEvent("join-lobby", {
+          detail: {
+            gameID: targetGameId,
+            source: "matchmaking",
+          } as JoinLobbyEvent,
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }),
+      );
+      if (!dispatched || !this.isModalOpen || this.checkGeneration !== gen) {
+        this.pendingMatchJoin = false;
+      }
+    } catch (err) {
+      if (
+        abort.signal.aborted ||
+        (err instanceof Error &&
+          (err.name === "AbortError" || err.name === "TimeoutError"))
+      ) {
+        return;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+      if (this.checkAbortController === abort) {
+        this.checkAbortController = null;
+      }
+    }
   }
 }

@@ -37,8 +37,9 @@ export class PlutoniumIcon extends LitElement {
         <img
           src=${assetUrl("images/PlutoniumIcon.svg")}
           alt="Plutonium"
-          style="position:relative; width:${this.size}px; height:${this
-            .size}px; animation: plutonium-rotate 7s linear infinite; will-change: transform;"
+          style="position:relative; width:${this.size}px; height:${
+            this.size
+          }px; animation: plutonium-rotate 7s linear infinite; will-change: transform;"
           draggable="false"
         />
       </div>

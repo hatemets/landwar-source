@@ -15,27 +15,41 @@ import {
   GameUpdateType,
   GameUpdateViewData,
   SpawnPhaseEndUpdate,
+  UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
-import { GameLike, UnitPredicate } from "@openfront/engine-api/game/ReadViews";
+import {
+  GameLike,
+  ReadonlyTileSet,
+  UnitPredicate,
+} from "@openfront/engine-api/game/ReadViews";
 import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
+import {
+  PackedUnitUpdateDecoder,
+  UNIT_UPDATE_STRIDE,
+  unpackUnitUpdates,
+} from "@openfront/engine-lib/game/PackedUnitUpdates";
 import { TerrainMapData } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { TerraNulliusImpl } from "@openfront/engine-lib/game/TerraNulliusImpl";
 import { UnitGrid } from "@openfront/engine-lib/game/UnitGrid";
+import type { PlayerCard } from "@openfront/shared/PlayerCardSchemas";
 import { PlayerCosmetics, WirePlayer } from "@openfront/shared/WireSchemas";
 import { computeAllianceClusters } from "../render/frame/derive/AllianceClusters";
 import { extractAttackRings } from "../render/frame/derive/AttackRings";
-import { extractNukeTelegraphs } from "../render/frame/derive/NukeTelegraphs";
+import {
+  classifyOwner,
+  extractNukeTelegraphs,
+} from "../render/frame/derive/NukeTelegraphs";
 import { computePlayerStatus } from "../render/frame/derive/PlayerStatus";
 import { buildRelationMatrix } from "../render/frame/derive/RelationMatrix";
+import { NukeSalvoTracker } from "../render/frame/NukeSalvos";
 import { RailroadCache } from "../render/frame/RailroadCache";
 import type { SpiralParams } from "../render/frame/SpiralTrails";
 import { SpiralTrails } from "../render/frame/SpiralTrails";
 import { TrailManager } from "../render/frame/TrailManager";
 import type { FrameData, NameEntry } from "../render/types";
-import { STRUCTURE_TYPES } from "../render/types";
-import { TRAIL_TYPES } from "../render/types/UnitType";
+import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types";
 import { UserSettings } from "../UserSettings";
 import { WorkerClient } from "../WorkerClient";
 import type { CosmeticVisibility } from "./CosmeticVisibility";
@@ -89,6 +103,8 @@ export class GameView implements GameLike {
 
   // ── FrameData accumulators (renderer-bound state) ─────────────────────
   private trailManager!: TrailManager;
+  /** Groups each send's nukes into one drawn salvo per silo. */
+  private readonly salvos = new NukeSalvoTracker();
   private spiralTrails!: SpiralTrails;
   private railroadCache!: RailroadCache;
   /** Long-lived NameEntry map for the renderer's NamePass. */
@@ -105,6 +121,7 @@ export class GameView implements GameLike {
   private _firstPopulate = true;
 
   private _myPlayer: PlayerView | null = null;
+  private _wasInSpawnPhase = true;
 
   /** Gold my structures earned, for the hover panel. */
   public readonly structureIncome = new StructureIncome();
@@ -139,6 +156,8 @@ export class GameView implements GameLike {
   private toDelete = new Set<number>();
 
   private _cosmetics: Map<string, PlayerCosmetics> = new Map();
+  // Each human's player card as this viewer was sent it (card owners only).
+  private _cards: Map<ClientID, PlayerCard> = new Map();
   private _cosmeticVisibility: CosmeticVisibility = readCosmeticVisibility();
 
   private _map: GameMap;
@@ -152,6 +171,8 @@ export class GameView implements GameLike {
     private _myClanTag: string | null,
     private _gameID: GameID,
     humans: WirePlayer[],
+    private _resumedFromSave = false,
+    private _startedFromScenario = false,
   ) {
     this._map = this._mapData.gameMap;
     this.lastUpdate = null;
@@ -159,6 +180,9 @@ export class GameView implements GameLike {
     this._cosmetics = new Map(
       humans.map((h) => [h.clientID, h.cosmetics ?? {}]),
     );
+    for (const h of humans) {
+      if (h.card !== undefined) this._cards.set(h.clientID, h.card);
+    }
 
     // Nation-type players carry their own flag on the wire (PlayerUpdate.nationFlag,
     // sourced from the manifest via PlayerInfo) rather than being looked up here by
@@ -180,6 +204,7 @@ export class GameView implements GameLike {
     this._frame = {
       tick: 0,
       inSpawnPhase: true,
+      namesSnap: false,
       tileState: this._map.tileStateBuffer(),
       trailState: this.trailManager.getTrailState(),
       spiralRibbons: this.spiralTrails.getRibbons(),
@@ -205,6 +230,7 @@ export class GameView implements GameLike {
       relationsDirty: false,
       allianceClusters: new Map(),
       nukeTelegraphs: [],
+      salvoCards: this.salvos.cards,
       attackRings: [],
       structuresDirty: false,
     };
@@ -216,6 +242,11 @@ export class GameView implements GameLike {
 
   public updatesSinceLastTick(): GameUpdates | null {
     return this.lastUpdate?.updates ?? null;
+  }
+
+  public isPaused(): boolean {
+    const pauses = this.lastUpdate?.updates[GameUpdateType.GamePaused];
+    return pauses?.[pauses.length - 1]?.paused ?? false;
   }
 
   public motionPlans(): ReadonlyMap<number, GridMotionPlan> {
@@ -403,7 +434,14 @@ export class GameView implements GameLike {
         unit.lastPos = unit.lastPos.slice(-1);
       }
     }
-    gu.updates[GameUpdateType.Unit].forEach((update) => {
+    const unitUpdates = gu.packedUnitUpdates
+      ? unpackUnitUpdates(gu.packedUnitUpdates, gu.packedMissileTimers)
+      : (gu.updates[GameUpdateType.Unit] ?? []);
+    if (gu.packedUnitUpdates) {
+      gu.updates[GameUpdateType.Unit] = unitUpdates;
+    }
+
+    unitUpdates.forEach((update) => {
       let unit = this._units.get(update.id);
       const isStructure = STRUCTURE_TYPES.has(update.unitType);
       if (unit !== undefined) {
@@ -469,10 +507,22 @@ export class GameView implements GameLike {
     // at the start of apply().
     this.railroadCache.apply(gu);
 
+    // Nuke salvos first: they flag followers (salvoHidden) that the trail,
+    // telegraph and unit passes below skip.
+    this.salvos.update(this._unitStates, gu.tick, performance.now());
+    for (const [from, to] of this.salvos.handoffs) {
+      this.trailManager.transfer(from, to);
+      this.spiralTrails.transfer(from, to);
+    }
+
     // Trail update: walk active trail-type units and stamp/decay.
     this._trailIdsScratch.length = 0;
     for (const u of this._units.values()) {
-      if (u.isActive() && TRAIL_TYPES.has(u.type())) {
+      if (
+        u.isActive() &&
+        TRAIL_TYPES.has(u.type()) &&
+        this._unitStates.get(u.id())?.salvoHidden !== true
+      ) {
         this._trailIdsScratch.push(u.id());
       }
     }
@@ -513,11 +563,16 @@ export class GameView implements GameLike {
     const f = this._frame as {
       -readonly [K in keyof FrameData]: FrameData[K];
     };
+    const inSpawnPhase = this.startTick === null;
+    f.namesSnap = this._wasInSpawnPhase && !inSpawnPhase;
+    this._wasInSpawnPhase = inSpawnPhase;
     f.tick = gu.tick;
-    f.inSpawnPhase = this.startTick === null;
+    f.inSpawnPhase = inSpawnPhase;
     f.railroadDirty = this.railroadCache.railroadDirty;
     f.trailDirtyRowMin = this.trailManager.dirtyRowMin;
     f.trailDirtyRowMax = this.trailManager.dirtyRowMax;
+    // References TrailManager's live array; must be read before the next tick clears it.
+    f.changedTrailTiles = this.trailManager.changedTiles;
 
     f.playerStatus = computePlayerStatus(this._playerStates, this._unitStates, {
       localPlayerSmallID: this._myPlayer?.smallID() ?? 0,
@@ -561,6 +616,14 @@ export class GameView implements GameLike {
       this.motion.gridPlans(),
       gu.tick,
     );
+    for (const card of this.salvos.cards) {
+      card.relation = classifyOwner(
+        card.ownerID,
+        this._myPlayer?.smallID() ?? 0,
+        f.relationMatrix,
+        f.relationSize,
+      );
+    }
     f.attackRings = this._myPlayer
       ? extractAttackRings(
           this._unitStates,
@@ -595,14 +658,44 @@ export class GameView implements GameLike {
     ev.conquestEvents.length = 0;
     ev.bonusEvents.length = 0;
 
-    for (const u of gu.updates[GameUpdateType.Unit] ?? []) {
-      if (u.isActive) continue;
-      ev.deadUnits.push({
-        unitType: u.unitType,
-        pos: u.pos,
-        reachedTarget: u.reachedTarget,
-        ownerSmallID: u.ownerID,
-      });
+    if (gu.packedUnitUpdates) {
+      // Re-unpacking is fine, it's just object creation for dead units, which is fast,
+      // or we just decode the fields we need directly without creating objects!
+      for (
+        let offset = 0;
+        offset < gu.packedUnitUpdates.length;
+        offset += UNIT_UPDATE_STRIDE
+      ) {
+        const decoder = new PackedUnitUpdateDecoder(
+          gu.packedUnitUpdates,
+          offset,
+        );
+        // One blast or interception burst per salvo per tick.
+        if (
+          !decoder.isActive &&
+          this.salvos.claimDeathFx(decoder.id, decoder.reachedTarget, gu.tick)
+        ) {
+          ev.deadUnits.push({
+            unitType: decoder.unitType,
+            pos: decoder.pos,
+            reachedTarget: decoder.reachedTarget,
+            ownerSmallID: decoder.ownerID,
+          });
+        }
+      }
+    } else {
+      const unitUpdates =
+        (gu.updates[GameUpdateType.Unit] as UnitUpdate[]) ?? [];
+      for (const u of unitUpdates) {
+        if (u.isActive) continue;
+        if (!this.salvos.claimDeathFx(u.id, u.reachedTarget, gu.tick)) continue;
+        ev.deadUnits.push({
+          unitType: u.unitType,
+          pos: u.pos,
+          reachedTarget: u.reachedTarget,
+          ownerSmallID: u.ownerID,
+        });
+      }
     }
     const myID = this._myPlayer?.id();
     for (const c of gu.updates[GameUpdateType.ConquestEvent] ?? []) {
@@ -914,11 +1007,20 @@ export class GameView implements GameLike {
   height(): number {
     return this._map.height();
   }
+  // A human's player card, undefined when they don't own one (or it was
+  // withheld from this viewer).
+  playerCardOf(clientID: ClientID): { card: PlayerCard | undefined } {
+    return { card: this._cards.get(clientID) };
+  }
+
   numLandTiles(): number {
     return this._map.numLandTiles();
   }
   waterVersion(): number {
     return this._map.waterVersion();
+  }
+  terrainVersion(): number {
+    return this._map.terrainVersion();
   }
   /** Map layers defined in the map's info.json, if any. */
   layers(): import("@openfront/engine-api/game/MapFiles").MapLayer[] {
@@ -966,6 +1068,9 @@ export class GameView implements GameLike {
   }
   setMagnitude(ref: TileRef, value: number): void {
     this._map.setMagnitude(ref, value);
+  }
+  setTerrainByte(ref: TileRef, value: number): void {
+    this._map.setTerrainByte(ref, value);
   }
   ownerID(ref: TileRef): number {
     return this._map.ownerID(ref);
@@ -1031,10 +1136,17 @@ export class GameView implements GameLike {
   ): Set<TileRef> {
     return this._map.circleSearch(tile, radius, filter);
   }
+  bfsSearch(
+    tile: TileRef,
+    filter: (gm: GameMap, tile: TileRef) => boolean,
+    onVisit?: (tile: TileRef) => boolean | void,
+  ): boolean {
+    return this._map.bfsSearch(tile, filter, onVisit);
+  }
   bfs(
     tile: TileRef,
     filter: (gm: GameMap, tile: TileRef) => boolean,
-  ): Set<TileRef> {
+  ): ReadonlyTileSet {
     return this._map.bfs(tile, filter);
   }
   tileState(tile: TileRef): number {
@@ -1053,6 +1165,16 @@ export class GameView implements GameLike {
     return this._gameID;
   }
 
+  // Started from a saved game rather than from the beginning. Such a game is
+  // never archived, so it earns no XP or achievements.
+  resumedFromSave(): boolean {
+    return this._resumedFromSave;
+  }
+
+  // A scenario lobby's game, started from the scenario's snapshot.
+  startedFromScenario(): boolean {
+    return this._startedFromScenario;
+  }
   focusedPlayer(): PlayerView | null {
     return this.myPlayer();
   }

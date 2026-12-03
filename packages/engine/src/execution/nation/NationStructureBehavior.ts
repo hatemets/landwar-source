@@ -3,6 +3,7 @@ import {
   Difficulty,
   GameMode,
   Gold,
+  MAX_UPGRADE_AMOUNT,
   PlayerType,
   Relation,
   Structures,
@@ -17,20 +18,23 @@ import {
 } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { assertNever } from "@openfront/engine-lib/Util";
 import { z } from "zod";
+import { MIRV_BASE_COST } from "../../configuration/EngineConfig";
 import { Attack, Game, Player, Unit } from "../../game/Game";
-import { Cluster } from "../../game/TrainStation";
 import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../../snapshot/SnapshotContext";
 import { ConstructionExecution } from "../ConstructionExecution";
 import { UpgradeStructureExecution } from "../UpgradeStructureExecution";
-import { nearestTileDist, nearestTileDistCapped } from "../Util";
 import { isMirvWorthSavingFor } from "./NationMIRVBehavior";
+import { NationStructurePlacement } from "./NationStructurePlacement";
 import {
   hasHighStartingGold,
   isSaveUpWithinReach,
+  type NukeFund,
   randTerritoryTileArray,
+  runawayLeaderToNuke,
+  startsInTeamSpawnArea,
 } from "./NationUtils";
 
 /**
@@ -101,6 +105,14 @@ const CITIES_BEFORE_SAVING: Record<Difficulty, number> = {
   [Difficulty.Impossible]: 5,
 };
 
+/** Share of income set aside for nukes at a runaway leader, up to a hydrogen bomb's price, keyed by difficulty */
+const RUNAWAY_NUKE_FUND_SHARE: Record<Difficulty, number> = {
+  [Difficulty.Easy]: 0,
+  [Difficulty.Medium]: 0.1,
+  [Difficulty.Hard]: 0.2,
+  [Difficulty.Impossible]: 0.3,
+};
+
 /** Scales the perceived cost increase of cities, ports and factories while saving up, keyed by difficulty */
 const INCOME_STRUCTURE_SAVING_WEIGHT: Record<Difficulty, number> = {
   [Difficulty.Easy]: 1,
@@ -134,8 +146,40 @@ const SAM_UPGRADE_WHEN_COVERED_CHANCE: Record<Difficulty, number> = {
   [Difficulty.Impossible]: 100,
 };
 
-/** Maximum number of missile silos a nation will build */
+/** Lowest SAM level whose range beats a hydrogen bomb's blast radius */
+const SAM_HYDRO_PROOF_LEVEL = 5;
+
+/** Spare gold beyond the save-up target from which Hard & Impossible also cover land without structures with SAMs */
+const SAM_LAND_COVER_SPARE_GOLD = 30_000_000n;
+
+/** Territory tiles checked for SAM cover */
+const SAM_LAND_COVER_SAMPLES = 20;
+
+/** Most levels a structure gets without a finished SAM over it once an enemy owns a missile silo, keyed by difficulty */
+const UNCOVERED_MAX_LEVEL: Partial<Record<Difficulty, number>> = {
+  [Difficulty.Hard]: 8,
+  [Difficulty.Impossible]: 4,
+};
+
+/** Most missile silo levels a nation builds or upgrades to */
 const MAX_MISSILE_SILOS = 3;
+
+/** One more missile silo level per this much starting nuke reserve */
+const NUKE_RESERVE_PER_EXTRA_SILO = 25_000_000n;
+
+/** Percent of a high starting gold that structures leave for nukes, keyed by difficulty */
+const NUKE_RESERVE_PERCENT: Record<Difficulty, bigint> = {
+  [Difficulty.Easy]: 0n,
+  [Difficulty.Medium]: 3n,
+  [Difficulty.Hard]: 6n,
+  [Difficulty.Impossible]: 10n,
+};
+
+const NUKE_TYPES = [
+  UnitType.AtomBomb,
+  UnitType.HydrogenBomb,
+  UnitType.MIRV,
+] as const;
 
 /** Ratio per city used for the first missile silo so nations start nuking earlier */
 const FIRST_MISSILE_SILO_RATIO = 0.4;
@@ -143,25 +187,25 @@ const FIRST_MISSILE_SILO_RATIO = 0.4;
 /** If we have more than this many structures per tiles, prefer upgrading over building */
 const UPGRADE_DENSITY_THRESHOLD = 1 / 1500;
 
+/**
+ * Most levels a Hard or Impossible nation buys in one upgrade. Players may
+ * step their build hotkey up to MAX_UPGRADE_AMOUNT (500); nations keep the
+ * old cap of 50 so their economy does not change with it.
+ */
+export const NATION_MAX_UPGRADES_AT_ONCE = Math.min(50, MAX_UPGRADE_AMOUNT);
+
 /** Most levels bought in one upgrade, as far as the gold beyond the save-up target pays for them, keyed by difficulty */
 const MAX_UPGRADES_AT_ONCE: Record<Difficulty, number> = {
   [Difficulty.Easy]: 3,
   [Difficulty.Medium]: 10,
-  [Difficulty.Hard]: Infinity,
-  [Difficulty.Impossible]: Infinity,
+  [Difficulty.Hard]: NATION_MAX_UPGRADES_AT_ONCE,
+  [Difficulty.Impossible]: NATION_MAX_UPGRADES_AT_ONCE,
 };
 
 /** Structures counted for that density; cheap defense posts would push nations into upgrading early */
 const DENSITY_STRUCTURE_TYPES: readonly UnitType[] = Structures.types.filter(
   (t) => t !== UnitType.DefensePost,
 );
-
-/**
- * Minimum number of full-map water tiles a water body must have for the AI to
- * consider placing a port on it.  Prevents the AI from wasting ports on tiny
- * decorative ponds scattered across the map.
- */
-const MIN_PORT_WATER_COMPONENT_SIZE = 3000;
 
 /** Estimated number of tiles per city equivalent, used when cities are disabled */
 const TILES_PER_CITY_EQUIVALENT = 2000;
@@ -174,9 +218,21 @@ const HIGH_NATION_DENSITY_THRESHOLD = 1 / 7500;
 
 /**
  * Starting gold below which high-starting-gold nations wait between their first structures, so they
- * don't cluster inside a single nuke blast radius; with more, waiting would leave most gold idle.
+ * don't cluster inside a single nuke blast radius; Hard & Impossible with more release the rest over a ramp.
  */
 const PACED_STARTING_GOLD_LIMIT = 10_000_000n;
+
+/** Seconds over which rich Hard & Impossible nations release their starting gold beyond the paced limit to structures */
+const RICH_START_GOLD_RAMP_SECONDS = 240;
+
+/** Rich Hard & Impossible nations first build one of each structure type in this order; a missile silo first nukes before enemy SAMs stand */
+const RICH_START_FIRST_TYPES: readonly UnitType[] = [
+  UnitType.MissileSilo,
+  UnitType.SAMLauncher,
+  UnitType.Port,
+  UnitType.Factory,
+  UnitType.City,
+];
 
 /** Tick gap a high-starting-gold nation must wait before placing its Nth structure */
 const HIGH_GOLD_STRUCTURE_COOLDOWN_TICKS: readonly number[] = [
@@ -231,29 +287,28 @@ const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
-export class NationStructureBehavior {
-  private reachableStationsCache: Array<{
-    tile: TileRef;
-    cluster: Cluster | null;
-    weight: number;
-  }> | null = null;
-  private _sharedWaterComponents: Set<number> | null = null;
+export class NationStructureBehavior implements NukeFund {
+  private placement: NationStructurePlacement;
   private lastStructureTick: number | null = null;
   private placementsCount = 0;
   private builtCrowdedMapFirstStructure = false;
   private _hasHighStartingGold: boolean | null = null;
   private _postSaveUpStartTick: number | null = null;
   private mirvWorthSavingMemo: { tick: number; worth: boolean } | null = null;
+  private _nukeFund: Gold = 0n;
+  // Gold earned as of the last fund update
+  private nukeFundEarned: Gold | null = null;
 
   constructor(
     private random: PseudoRandom,
     private game: Game,
     private player: Player,
-  ) {}
+  ) {
+    this.placement = new NationStructurePlacement(random, game, player);
+  }
 
   /**
-   * reachableStationsCache and _sharedWaterComponents are not stored: both
-   * are reset at the start of doHandleStructures and only read inside it.
+   * The placement only caches what doHandleStructures reads in its own tick.
    * mirvWorthSavingMemo only holds for the tick it was computed in.
    */
   snapshot(w: SnapshotWriter): Versioned {
@@ -263,6 +318,8 @@ export class NationStructureBehavior {
       builtCrowdedMapFirstStructure: this.builtCrowdedMapFirstStructure,
       hasHighStartingGold: this._hasHighStartingGold,
       postSaveUpStartTick: this._postSaveUpStartTick,
+      nukeFund: this._nukeFund,
+      nukeFundEarned: this.nukeFundEarned,
     });
   }
 
@@ -277,17 +334,20 @@ export class NationStructureBehavior {
     this.random = random;
     this.game = r.game;
     this.player = player;
-    this.reachableStationsCache = null;
-    this._sharedWaterComponents = null;
+    this.placement = new NationStructurePlacement(random, r.game, player);
     this.mirvWorthSavingMemo = null;
     this.lastStructureTick = s.lastStructureTick;
     this.placementsCount = s.placementsCount;
     this.builtCrowdedMapFirstStructure = s.builtCrowdedMapFirstStructure;
     this._hasHighStartingGold = s.hasHighStartingGold;
     this._postSaveUpStartTick = s.postSaveUpStartTick;
+    this._nukeFund = s.nukeFund;
+    this.nukeFundEarned = s.nukeFundEarned;
   }
 
   handleStructures(): boolean {
+    this.updateNukeFund();
+
     // Defense posts are handled outside the normal pacing/counter system:
     // they don't increment placementsCount or lastStructureTick, and they
     // are never built as the very first structure.
@@ -602,13 +662,14 @@ export class NationStructureBehavior {
       return false;
     }
     const saveUpTarget = this.getSaveUpTarget();
+    const gold = this.spendableGold();
     if (this._postSaveUpStartTick === null) {
-      if (this.player.gold() < saveUpTarget) {
+      if (gold < saveUpTarget) {
         return false;
       }
       this._postSaveUpStartTick = this.game.ticks();
     }
-    if (this.player.gold() >= saveUpTarget * 2n) {
+    if (gold >= saveUpTarget * 2n) {
       return false;
     }
     const elapsed = this.game.ticks() - this._postSaveUpStartTick;
@@ -619,24 +680,31 @@ export class NationStructureBehavior {
   }
 
   private doHandleStructures(): boolean {
-    this.reachableStationsCache = null;
+    this.placement.startRound();
     const config = this.game.config();
     const citiesDisabled = config.isUnitDisabled(UnitType.City);
     const cityCount = this.cityCount();
-    this._sharedWaterComponents = this.game.sharedWaterComponents(this.player);
-    const hasCoastalTiles = this._sharedWaterComponents !== null;
+    const hasCoastalTiles = this.placement.hasCoastalTiles();
 
-    const missileSilosEnabled = !config.isUnitDisabled(UnitType.MissileSilo);
-
-    // High-starting-gold Hard/Impossible nations build a SAM first so their
-    // next structures get SAM coverage and aren't clustered under the same nuke target.
     const { difficulty } = config.gameConfig();
-    if (
+    const richStart = this.hasRichStart();
+    if (richStart) {
+      for (const type of RICH_START_FIRST_TYPES) {
+        if (
+          this.player.unitsOwned(type) === 0 &&
+          this.usesStructure(type, hasCoastalTiles) &&
+          this.maybeSpawnStructure(type)
+        ) {
+          return true;
+        }
+      }
+    } else if (
+      // Other high-starting-gold Hard/Impossible nations build a SAM first so their
+      // next structures get SAM coverage and aren't clustered under the same nuke target.
       this.placementsCount === 0 &&
-      (difficulty === Difficulty.Hard ||
-        difficulty === Difficulty.Impossible) &&
+      this.isHardOrImpossible() &&
       !config.isUnitDisabled(UnitType.AtomBomb) &&
-      missileSilosEnabled &&
+      !config.isUnitDisabled(UnitType.MissileSilo) &&
       !config.isUnitDisabled(UnitType.SAMLauncher) &&
       this.hasHighStartingGold() &&
       this.maybeSpawnStructure(UnitType.SAMLauncher)
@@ -652,9 +720,11 @@ export class NationStructureBehavior {
     // SAM-first branch above.
     if (
       !citiesDisabled &&
+      !richStart &&
       !this.builtCrowdedMapFirstStructure &&
       (this.isHighNationDensity() ||
-        (difficulty !== Difficulty.Easy && this.startsInTeamSpawnArea()))
+        (difficulty !== Difficulty.Easy &&
+          startsInTeamSpawnArea(this.game, this.player)))
     ) {
       const preferredFirst =
         hasCoastalTiles && !config.isUnitDisabled(UnitType.Port)
@@ -666,6 +736,20 @@ export class NationStructureBehavior {
         this.builtCrowdedMapFirstStructure = true;
         return true;
       }
+    }
+
+    // Without a coast a factory is our only income structure, so it comes right after the first city (not on Easy)
+    if (
+      difficulty !== Difficulty.Easy &&
+      !hasCoastalTiles &&
+      this.usesStructure(UnitType.Factory, hasCoastalTiles) &&
+      cityCount >= 1 &&
+      this.player.unitsOwned(UnitType.Factory) === 0
+    ) {
+      if (this.spendableGold() < this.getPerceivedCost(UnitType.Factory)) {
+        return false;
+      }
+      if (this.maybeSpawnStructure(UnitType.Factory)) return true;
     }
 
     if (this.maybeBuildProactiveDefensePost()) {
@@ -681,33 +765,8 @@ export class NationStructureBehavior {
       UnitType.MissileSilo,
     ];
 
-    const nukesEnabled =
-      !config.isUnitDisabled(UnitType.AtomBomb) ||
-      !config.isUnitDisabled(UnitType.HydrogenBomb) ||
-      !config.isUnitDisabled(UnitType.MIRV);
-
     for (const structureType of buildOrder) {
-      // Skip disabled structure types
-      if (config.isUnitDisabled(structureType)) {
-        continue;
-      }
-
-      // Skip ports if no coastal tiles
-      if (structureType === UnitType.Port && !hasCoastalTiles) {
-        continue;
-      }
-
-      // Skip missile silos and SAM launchers if all nukes are disabled
-      if (
-        !nukesEnabled &&
-        (structureType === UnitType.MissileSilo ||
-          structureType === UnitType.SAMLauncher)
-      ) {
-        continue;
-      }
-
-      // Skip SAM launchers if missile silos are disabled
-      if (!missileSilosEnabled && structureType === UnitType.SAMLauncher) {
+      if (!this.usesStructure(structureType, hasCoastalTiles)) {
         continue;
       }
 
@@ -727,6 +786,23 @@ export class NationStructureBehavior {
     return false;
   }
 
+  /** Whether the structure type is enabled and of use to us: ports need a coast, silos and SAMs need nukes. */
+  private usesStructure(type: UnitType, hasCoastalTiles: boolean): boolean {
+    const config = this.game.config();
+    if (config.isUnitDisabled(type)) return false;
+    const nukesEnabled = NUKE_TYPES.some((t) => !config.isUnitDisabled(t));
+    switch (type) {
+      case UnitType.Port:
+        return hasCoastalTiles;
+      case UnitType.MissileSilo:
+        return nukesEnabled;
+      case UnitType.SAMLauncher:
+        return nukesEnabled && !config.isUnitDisabled(UnitType.MissileSilo);
+      default:
+        return true;
+    }
+  }
+
   // Cities owned, or a territory-based equivalent when cities are disabled
   private cityCount(): number {
     if (this.game.config().isUnitDisabled(UnitType.City)) {
@@ -736,11 +812,6 @@ export class NationStructureBehavior {
       );
     }
     return this.player.unitsOwned(UnitType.City);
-  }
-
-  private startsInTeamSpawnArea(): boolean {
-    const team = this.player.team();
-    return team !== null && this.game.teamSpawnArea(team) !== undefined;
   }
 
   private hasHighStartingGold(): boolean {
@@ -796,8 +867,10 @@ export class NationStructureBehavior {
       if (owned === 0) {
         ratio = FIRST_MISSILE_SILO_RATIO;
       }
-      // Hard cap on missile silos
-      targetCount = Math.min(Math.floor(cityCount * ratio), MAX_MISSILE_SILOS);
+      const cap =
+        MAX_MISSILE_SILOS +
+        Number(this.startingNukeReserve() / NUKE_RESERVE_PER_EXTRA_SILO);
+      targetCount = Math.min(Math.floor(cityCount * ratio), cap);
     } else {
       targetCount = Math.floor(cityCount * ratio);
     }
@@ -812,24 +885,30 @@ export class NationStructureBehavior {
   private maybeSpawnStructure(type: UnitType): boolean {
     const game = this.game;
     const perceivedCost = this.getPerceivedCost(type);
-    if (this.player.gold() < perceivedCost) {
+    if (this.spendableGold() < perceivedCost) {
       return false;
     }
 
     // Another SAM would cover nothing new, but a higher level stops more of a salvo
     if (type === UnitType.SAMLauncher && this.shouldUpgradeSamInstead()) {
-      return this.upgradeStructure(this.samProtectingMost());
+      return this.upgradeSam();
     }
 
-    // Check if we should upgrade instead of building new
+    // Check if we should upgrade instead of building new; Hard & Impossible get here with a SAM only while SAM cover is missing
     const structures = this.player.units(type);
     const upgradable = game.config().unitInfo(type).upgradable === true;
+    const samCoverMissing =
+      type === UnitType.SAMLauncher && this.isHardOrImpossible();
     if (
+      !samCoverMissing &&
       this.getTotalStructureDensity() > UPGRADE_DENSITY_THRESHOLD &&
       upgradable
     ) {
-      if (this.maybeUpgradeStructure(structures)) {
+      if (this.maybeUpgradeStructure(type, structures)) {
         return true;
+      }
+      if (this.levelRooms(structures).includes(0)) {
+        return this.buildCoveringSam();
       }
       // Density too high but couldn't upgrade (e.g. all under construction) — don't build new, wait for construction (most relevant for SAMs)
       if (structures.length > 0) {
@@ -839,13 +918,16 @@ export class NationStructureBehavior {
       // (even if density is high - the nation is probably on a tiny island and we need to use all building spots we can find)
     }
 
-    const tile = this.structureSpawnTile(type);
+    const tile = this.placement.spawnTile(
+      type,
+      type === UnitType.SAMLauncher && this.coversLandWithSams(),
+    );
     if (tile === null) {
       // No room for a new one (e.g. a short coastline full of ports): upgrade one instead
       return (
         upgradable &&
         game.config().gameConfig().difficulty !== Difficulty.Easy &&
-        this.maybeUpgradeStructure(structures)
+        this.maybeUpgradeStructure(type, structures)
       );
     }
     const canBuild = this.player.canBuild(type, tile);
@@ -868,8 +950,12 @@ export class NationStructureBehavior {
     const saveUpTarget = this.getSaveUpTarget();
     if (
       saveUpTarget === 0n ||
-      this.player.gold() >= saveUpTarget ||
-      !isSaveUpWithinReach(this.game, this.player, saveUpTarget)
+      this.spendableGold() >= saveUpTarget ||
+      !isSaveUpWithinReach(
+        this.game,
+        this.player,
+        saveUpTarget + this.nukeReserve(),
+      )
     ) {
       return realCost;
     }
@@ -945,6 +1031,106 @@ export class NationStructureBehavior {
     return this.cost(UnitType.SAMLauncher);
   }
 
+  private startingNukeReserve(): Gold {
+    const config = this.game.config();
+    if (
+      !this.hasHighStartingGold() ||
+      config.isUnitDisabled(UnitType.MissileSilo) ||
+      NUKE_TYPES.every((type) => config.isUnitDisabled(type))
+    ) {
+      return 0n;
+    }
+    const percent = NUKE_RESERVE_PERCENT[config.gameConfig().difficulty];
+    return (config.startingGold(this.player.info()) * percent) / 100n;
+  }
+
+  /** The starting nuke reserve less what our nukes have cost so far, MIRVs at the lowest price they sell for. */
+  private nukeReserve(): Gold {
+    let reserve = this.startingNukeReserve();
+    for (const type of NUKE_TYPES) {
+      if (reserve <= 0n) return 0n;
+      const price = type === UnitType.MIRV ? MIRV_BASE_COST : this.cost(type);
+      reserve -= BigInt(this.player.unitsConstructed(type)) * price;
+    }
+    return reserve > 0n ? reserve : 0n;
+  }
+
+  /** Hard & Impossible with a starting gold too big to pace by pauses. */
+  private hasRichStart(): boolean {
+    return (
+      this.isHardOrImpossible() &&
+      this.game.config().startingGold(this.player.info()) >=
+        PACED_STARTING_GOLD_LIMIT
+    );
+  }
+
+  /** The starting gold beyond the paced limit that a rich start hasn't released to structures yet. */
+  private unreleasedStartingGold(): Gold {
+    if (!this.hasRichStart()) return 0n;
+    const left =
+      1 - this.game.elapsedGameSeconds() / RICH_START_GOLD_RAMP_SECONDS;
+    if (left <= 0) return 0n;
+    const excess =
+      this.game.config().startingGold(this.player.info()) -
+      PACED_STARTING_GOLD_LIMIT;
+    return BigInt(Math.floor(Number(excess) * left));
+  }
+
+  /** Gold beyond the nuke reserves and the starting gold not released yet. */
+  private spendableGold(): Gold {
+    let kept = this.nukeReserve();
+    const unreleased = this.unreleasedStartingGold();
+    if (unreleased > kept) kept = unreleased;
+    const fund = this.nukeFund();
+    if (fund > kept) kept = fund;
+    return this.player.gold() - kept;
+  }
+
+  /** Gold set aside for nukes at the runaway leader. */
+  nukeFund(): Gold {
+    const gold = this.player.gold();
+    return this._nukeFund > gold ? gold : this._nukeFund;
+  }
+
+  spendNukeFund(cost: Gold): void {
+    this._nukeFund = cost >= this._nukeFund ? 0n : this._nukeFund - cost;
+  }
+
+  /** While there's a runaway leader to nuke, sets a share of the income since the last call aside for it. */
+  private updateNukeFund(): void {
+    const earned = this.player.goldEarned();
+    const income =
+      this.nukeFundEarned === null ? 0n : earned - this.nukeFundEarned;
+    this.nukeFundEarned = earned;
+    const cap = this.nukeFundCap();
+    if (cap === 0n) {
+      this._nukeFund = 0n;
+      return;
+    }
+    const share =
+      RUNAWAY_NUKE_FUND_SHARE[this.game.config().gameConfig().difficulty];
+    let fund = this._nukeFund + BigInt(Math.floor(Number(income) * share));
+    if (fund > cap) fund = cap;
+    const gold = this.player.gold();
+    this._nukeFund = fund > gold ? gold : fund;
+  }
+
+  /** A hydrogen bomb's price once our first cities and a missile silo stand and a runaway leader is far enough ahead to nuke; else 0. */
+  private nukeFundCap(): Gold {
+    const config = this.game.config();
+    const { difficulty } = config.gameConfig();
+    if (
+      RUNAWAY_NUKE_FUND_SHARE[difficulty] === 0 ||
+      config.isUnitDisabled(UnitType.HydrogenBomb) ||
+      this.player.unitCount(UnitType.MissileSilo) === 0 ||
+      this.cityCount() < CITIES_BEFORE_SAVING[difficulty] ||
+      runawayLeaderToNuke(this.game, this.player) === null
+    ) {
+      return 0n;
+    }
+    return this.cost(UnitType.HydrogenBomb);
+  }
+
   private isMirvWorthSavingFor(): boolean {
     const tick = this.game.ticks();
     if (this.mirvWorthSavingMemo?.tick !== tick) {
@@ -957,11 +1143,85 @@ export class NationStructureBehavior {
   }
 
   /** Upgrades the best of the given structures; false if none can be upgraded. */
-  private maybeUpgradeStructure(structures: Unit[]): boolean {
-    return this.upgradeStructure(this.findBestStructureToUpgrade(structures));
+  private maybeUpgradeStructure(type: UnitType, structures: Unit[]): boolean {
+    if (type === UnitType.SAMLauncher && this.isHardOrImpossible()) {
+      return this.upgradeSam();
+    }
+    const rooms = this.levelRooms(structures);
+    const open = structures.filter((_, i) => rooms[i] > 0);
+    const best = this.findBestStructureToUpgrade(open);
+    if (best === null) return false;
+    return this.upgradeStructure(best, rooms[structures.indexOf(best)]);
   }
 
-  private upgradeStructure(structure: Unit | null): boolean {
+  /** Per structure, the levels it may still get: Hard & Impossible keep big investments under finished SAMs once an enemy owns a missile silo. */
+  private levelRooms(structures: Unit[]): number[] {
+    const maxLevel =
+      UNCOVERED_MAX_LEVEL[this.game.config().gameConfig().difficulty];
+    if (
+      maxLevel === undefined ||
+      !this.usesSams() ||
+      !this.enemyOwnsMissileSilo()
+    ) {
+      return structures.map(() => Infinity);
+    }
+    const sams = this.player
+      .units(UnitType.SAMLauncher)
+      .filter((sam) => !sam.isUnderConstruction());
+    return structures.map((s) =>
+      !SAM_PROTECTED_TYPES.includes(s.type()) ||
+      this.isCoveredBySam(s.tile(), sams)
+        ? Infinity
+        : Math.max(0, maxLevel - s.level()),
+    );
+  }
+
+  private usesSams(): boolean {
+    return this.usesStructure(
+      UnitType.SAMLauncher,
+      this.placement.hasCoastalTiles(),
+    );
+  }
+
+  private enemyOwnsMissileSilo(): boolean {
+    return this.game
+      .players()
+      .some(
+        (p) =>
+          p.type() !== PlayerType.Bot &&
+          !this.player.isFriendly(p) &&
+          p.unitCount(UnitType.MissileSilo) > 0,
+      );
+  }
+
+  /** Builds a SAM over some of our structures that no SAM covers yet, not even one under construction. */
+  private buildCoveringSam(): boolean {
+    if (
+      !this.usesSams() ||
+      this.spendableGold() < this.getPerceivedCost(UnitType.SAMLauncher)
+    ) {
+      return false;
+    }
+    const sams = this.player.units(UnitType.SAMLauncher);
+    const uncovered = this.player
+      .units(SAM_PROTECTED_TYPES)
+      .filter((u) => !this.isCoveredBySam(u.tile(), sams));
+    if (uncovered.length === 0) return false;
+    const tile = this.placement.samTileNear(
+      uncovered.map((u) => u.tile()),
+      this.game.config().samRange(1),
+    );
+    if (tile === null) return false;
+    this.game.addExecution(
+      new ConstructionExecution(this.player, UnitType.SAMLauncher, tile),
+    );
+    return true;
+  }
+
+  private upgradeStructure(
+    structure: Unit | null,
+    maxLevels = Infinity,
+  ): boolean {
     if (structure === null) {
       return false;
     }
@@ -970,26 +1230,52 @@ export class NationStructureBehavior {
       new UpgradeStructureExecution(
         this.player,
         structure.id(),
-        this.upgradeAmount(structure.type()),
+        Math.min(this.upgradeAmount(structure.type()), maxLevels),
       ),
     );
     return true;
   }
 
+  /** Hard & Impossible first bring the SAM guarding the most structure levels up to where a hydrogen bomb can't outrange it. */
+  private upgradeSam(): boolean {
+    if (this.isHardOrImpossible()) {
+      const sam = this.samProtectingMost(SAM_HYDRO_PROOF_LEVEL);
+      if (sam !== null) {
+        return this.upgradeStructure(sam, SAM_HYDRO_PROOF_LEVEL - sam.level());
+      }
+    }
+    return this.upgradeStructure(this.samProtectingMost());
+  }
+
+  private isHardOrImpossible(): boolean {
+    const { difficulty } = this.game.config().gameConfig();
+    return (
+      difficulty === Difficulty.Hard || difficulty === Difficulty.Impossible
+    );
+  }
+
+  /** Hard & Impossible with plenty of spare gold also put SAMs over land without structures, so no nuke lands unopposed. */
+  private coversLandWithSams(): boolean {
+    return (
+      this.isHardOrImpossible() &&
+      this.spendableGold() - this.getSaveUpTarget() >= SAM_LAND_COVER_SPARE_GOLD
+    );
+  }
+
   /** One level, or as many as the gold beyond the save-up target pays for and the structure ratios ask for. */
   private upgradeAmount(type: UnitType): number {
     const { difficulty } = this.game.config().gameConfig();
-    // Cities set the ratios, so only gold limits them
+    // Cities set the ratios, so only gold and the per-order cap limit them
     const due =
       type === UnitType.City
         ? Infinity
         : this.levelsDue(
             type,
             this.cityCount(),
-            this._sharedWaterComponents !== null,
+            this.placement.hasCoastalTiles(),
           );
     const max = Math.min(MAX_UPGRADES_AT_ONCE[difficulty], due);
-    let spare = this.player.gold() - this.getSaveUpTarget();
+    let spare = this.spendableGold() - this.getSaveUpTarget();
     let amount = 0;
     while (amount < max) {
       const cost = this.cost(type, amount);
@@ -1000,7 +1286,7 @@ export class NationStructureBehavior {
     return Math.max(1, amount);
   }
 
-  /** Whether to upgrade a SAM instead of building one, because SAMs already cover every structure. */
+  /** Whether to upgrade a SAM instead of building one, because SAMs already cover every structure (and, when rich, our land). */
   private shouldUpgradeSamInstead(): boolean {
     const { difficulty } = this.game.config().gameConfig();
     const chance = SAM_UPGRADE_WHEN_COVERED_CHANCE[difficulty];
@@ -1008,29 +1294,45 @@ export class NationStructureBehavior {
     if (chance === 0 || sams.length === 0) {
       return false;
     }
-    const game = this.game;
-    const config = game.config();
     for (const unit of this.player.units(SAM_PROTECTED_TYPES)) {
-      const covered = sams.some(
-        (sam) =>
-          game.euclideanDistSquared(unit.tile(), sam.tile()) <=
-          config.samRange(sam.level()) ** 2,
-      );
-      if (!covered) {
+      if (!this.isCoveredBySam(unit.tile(), sams)) {
         return false;
       }
+    }
+    if (
+      this.coversLandWithSams() &&
+      randTerritoryTileArray(
+        this.random,
+        this.game,
+        this.player,
+        SAM_LAND_COVER_SAMPLES,
+      ).some((tile) => !this.isCoveredBySam(tile, sams))
+    ) {
+      return false;
     }
     return chance === 100 || this.random.nextInt(0, 100) < chance;
   }
 
-  /** The upgradable SAM with the most structure levels in range, i.e. the likeliest nuke target. */
-  private samProtectingMost(): Unit | null {
+  private isCoveredBySam(tile: TileRef, sams: Unit[]): boolean {
+    const game = this.game;
+    const config = game.config();
+    return sams.some(
+      (sam) =>
+        game.euclideanDistSquared(tile, sam.tile()) <=
+        config.samRange(sam.level()) ** 2,
+    );
+  }
+
+  /** The upgradable SAM below `belowLevel` with the most structure levels in range, i.e. the likeliest nuke target. */
+  private samProtectingMost(belowLevel = Infinity): Unit | null {
     const game = this.game;
     const config = game.config();
     const protectable = this.player.units(SAM_PROTECTED_TYPES);
     let best: Unit | null = null;
-    let bestLevels = -1;
+    // With a level cap, skip SAMs that guard nothing
+    let bestLevels = belowLevel === Infinity ? -1 : 0;
     for (const sam of this.player.units(UnitType.SAMLauncher)) {
+      if (sam.level() >= belowLevel) continue;
       if (!this.player.canUpgradeUnit(sam)) continue;
       const rangeSquared = config.samRange(sam.level()) ** 2;
       let levels = 0;
@@ -1148,580 +1450,22 @@ export class NationStructureBehavior {
 
     return scored[0].structure;
   }
-
-  private structureSpawnTile(type: UnitType): TileRef | null {
-    const tiles =
-      type === UnitType.Port
-        ? this.randCoastalTileArray(25)
-        : randTerritoryTileArray(this.random, this.game, this.player, 25);
-    if (tiles.length === 0) return null;
-    const valueFunction = this.structureSpawnTileValue(type);
-    if (valueFunction === null) return null;
-    let bestTile: TileRef | null = null;
-    let bestValue = 0;
-    for (const t of tiles) {
-      const v = valueFunction(t);
-      if (v <= bestValue && bestTile !== null) continue;
-      if (!this.player.canBuild(type, t)) continue;
-      // Found a better tile
-      bestTile = t;
-      bestValue = v;
-    }
-    return bestTile;
-  }
-
-  /** Samples shore tiles adjacent to water reachable by another player (=> trading possible) */
-  private randCoastalTileArray(numTiles: number): TileRef[] {
-    const shared = this._sharedWaterComponents;
-    const tiles = Array.from(this.player.borderTiles()).filter((t) => {
-      if (!this.game.isShore(t)) return false;
-      if (shared === null) return false;
-      for (const neighbor of this.game.neighbors(t)) {
-        if (!this.game.isWater(neighbor)) continue;
-        // Ocean is always considered shared, so any ocean neighbor makes the
-        // tile a valid port site — skip the component lookup.
-        if (this.game.isOcean(neighbor)) return true;
-        const comp = this.game.getWaterComponent(neighbor);
-        if (comp === null || !shared.has(comp)) continue;
-        // Skip tiny lakes that are too small for meaningful port use (not on Easy).
-        const { difficulty } = this.game.config().gameConfig();
-        if (difficulty !== Difficulty.Easy) {
-          const size = this.game.getWaterComponentSize(neighbor);
-          if (size !== null && size < MIN_PORT_WATER_COMPONENT_SIZE) continue;
-        }
-        return true;
-      }
-      return false;
-    });
-    return Array.from(this.arraySampler(tiles, numTiles));
-  }
-
-  private *arraySampler<T>(a: T[], sampleSize: number): Generator<T> {
-    if (a.length <= sampleSize) {
-      // Return all elements
-      yield* a;
-    } else {
-      // Sample `sampleSize` elements
-      const remaining = new Set<T>(a);
-      while (sampleSize--) {
-        const t = this.random.randFromSet(remaining);
-        remaining.delete(t);
-        yield t;
-      }
-    }
-  }
-
-  private structureSpawnTileValue(
-    type: UnitType,
-  ): ((tile: TileRef) => number) | null {
-    switch (type) {
-      case UnitType.City:
-        return this.cityValue();
-      case UnitType.MissileSilo:
-        return this.missileSiloValue();
-      case UnitType.Factory:
-        return this.factoryValue();
-      case UnitType.Port:
-        return this.portValue();
-      case UnitType.SAMLauncher:
-        return this.samLauncherValue();
-      case UnitType.Reactor:
-        return this.reactorValue();
-      default:
-        throw new Error(`Value function not implemented for ${type}`);
-    }
-  }
-
-  /**
-   * Value function for reactors.
-   * A captured reactor melts down, so it goes deep inside the territory, and
-   * away from other reactors so one meltdown does not set off the next.
-   */
-  private reactorValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const borderTiles = this.player.borderTiles();
-    const otherTiles: Set<TileRef> = new Set(
-      this.player.units(UnitType.Reactor).map((u) => u.tile()),
-    );
-    const blastRange = game.config().nukeMagnitudes(UnitType.Reactor).outer;
-    const { borderSpacing } = this.spacingConstants();
-    const borderCap = Math.max(borderSpacing, blastRange * 2);
-
-    return (tile) => {
-      // Clamped at borderCap, so the ring search may stop there.
-      let w =
-        2 *
-        Math.min(
-          nearestTileDistCapped(game, borderTiles, tile, borderCap),
-          borderCap,
-        );
-      const d = nearestTileDist(game, otherTiles, tile);
-      if (d !== Infinity) w += Math.min(d, blastRange * 2);
-      return w;
-    };
-  }
-
-  /**
-   * Value function for MissileSilo.
-   * Prefers high elevation, distance from border, and spacing from same-type structures.
-   */
-  private missileSiloValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const borderTiles = this.player.borderTiles();
-    const otherUnits = this.player.units(UnitType.MissileSilo);
-    const { borderSpacing, structureSpacing } = this.spacingConstants();
-
-    return (tile) => {
-      let w = 0;
-
-      // Prefer higher elevations
-      w += game.magnitude(tile);
-
-      // Prefer to be away from the border
-      // Clamped at borderSpacing, so the ring search may stop there.
-      const closestBorderDist = nearestTileDistCapped(
-        game,
-        borderTiles,
-        tile,
-        borderSpacing,
-      );
-      w += Math.min(closestBorderDist, borderSpacing);
-
-      // Prefer to be away from other structures of the same type
-      const otherTiles: Set<TileRef> = new Set(otherUnits.map((u) => u.tile()));
-      otherTiles.delete(tile);
-      const d = nearestTileDist(game, otherTiles, tile);
-      if (d !== Infinity) w += Math.min(d, structureSpacing);
-
-      return w;
-    };
-  }
-
-  /**
-   * Value function for ports.
-   * Prefers spacing from other ports.
-   */
-  private portValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const otherUnits = this.player.units(UnitType.Port);
-
-    return (tile) => {
-      let w = 0;
-
-      // Prefer to be as far as possible from other ports
-      const otherTiles: Set<TileRef> = new Set(otherUnits.map((u) => u.tile()));
-      otherTiles.delete(tile);
-      const closestOtherDist = nearestTileDist(game, otherTiles, tile);
-      w += closestOtherDist;
-
-      return w;
-    };
-  }
-
-  /**
-   * Value function for factories.
-   * Prefers high elevation, spacing from other factories, and distance from border.
-   * Based on difficulty, scores connectivity by the number of distinct rail
-   * clusters within train-station range, weighted by trade gold:
-   * ally (1.0) > team/neutral (~0.71) > self (~0.29).
-   * Embargoed and bot neighbors are excluded. Per cluster, the best reachable
-   * trade relationship determines the weight.
-   */
-  private factoryValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const player = this.player;
-    const borderTiles = this.player.borderTiles();
-    const otherUnits = player.units(UnitType.Factory);
-    const { borderSpacing, structureSpacing } = this.spacingConstants();
-    const stationRange = game.config().trainStationMaxRange();
-    const stationRangeSquared = stationRange * stationRange;
-    const { difficulty } = game.config().gameConfig();
-    const useConnectionScore = this.shouldUseConnectivityScore(difficulty);
-
-    const reachableStations = useConnectionScore
-      ? this.getOrBuildReachableStations()
-      : [];
-    const minRangeSquared = game.config().trainStationMinRange() ** 2;
-
-    // Cross-type spacing: prefer to be away from cities.
-    const cityTiles: Set<TileRef> = new Set(
-      player.units(UnitType.City).map((u) => u.tile()),
-    );
-
-    return (tile) => {
-      let w = 0;
-
-      // Prefer higher elevations
-      w += game.magnitude(tile);
-
-      // Prefer to be away from the border
-      // Clamped at borderSpacing, so the ring search may stop there.
-      const closestBorderDist = nearestTileDistCapped(
-        game,
-        borderTiles,
-        tile,
-        borderSpacing,
-      );
-      w += Math.min(closestBorderDist, borderSpacing);
-
-      // Prefer to be away from other factories
-      const otherTiles: Set<TileRef> = new Set(otherUnits.map((u) => u.tile()));
-      otherTiles.delete(tile);
-      const d = nearestTileDist(game, otherTiles, tile);
-      if (d !== Infinity) w += Math.min(d, stationRange);
-
-      // Prefer to be away from cities (cross-type spacing)
-      const d2 = nearestTileDist(game, cityTiles, tile);
-      if (d2 !== Infinity) w += Math.min(d2, structureSpacing);
-
-      if (!useConnectionScore) {
-        return w;
-      }
-
-      w +=
-        this.computeConnectivityScore(
-          tile,
-          reachableStations,
-          minRangeSquared,
-          stationRangeSquared,
-        ) * structureSpacing;
-
-      return w;
-    };
-  }
-
-  /**
-   * Given the game difficulty, decide if we should use connectivity scoring
-   * to determine the best placement for factories and cities.
-   */
-  private shouldUseConnectivityScore(difficulty: Difficulty): boolean {
-    let randomChance: number;
-    switch (difficulty) {
-      case Difficulty.Easy:
-        randomChance = 0;
-        break;
-      case Difficulty.Medium:
-        randomChance = 60;
-        break;
-      case Difficulty.Hard:
-        randomChance = 75;
-        break;
-      case Difficulty.Impossible:
-        randomChance = 100;
-        break;
-      default:
-        assertNever(difficulty);
-    }
-
-    return this.random.nextInt(0, 100) < randomChance;
-  }
-
-  private getOrBuildReachableStations(): Array<{
-    tile: TileRef;
-    cluster: Cluster | null;
-    weight: number;
-  }> {
-    this.reachableStationsCache ??= this.buildReachableStations();
-    return this.reachableStationsCache;
-  }
-
-  /**
-   * Precomputes trade-weighted station entries for connectivity scoring.
-   * Iterates all stations once (O(total_stations)) to build a unit→cluster map,
-   * then collects own and non-embargoed non-bot neighbor structures with a
-   * normalized weight derived from config.trainGold().
-   */
-  private buildReachableStations(): Array<{
-    tile: TileRef;
-    cluster: Cluster | null;
-    weight: number;
-  }> {
-    const game = this.game;
-    const player = this.player;
-
-    // Build unit → cluster lookup in one O(total_stations) pass.
-    const stationManager = game.railNetwork().stationManager();
-    const unitToCluster = new Map<Unit, Cluster | null>();
-    for (const station of stationManager.getAll()) {
-      unitToCluster.set(station.unit, station.getCluster());
-    }
-
-    const maxTradeGold = Math.max(
-      Number(game.config().trainGold("ally", 0, player)),
-      1,
-    );
-    const result: Array<{
-      tile: TileRef;
-      cluster: Cluster | null;
-      weight: number;
-    }> = [];
-
-    // Own structures — weighted by "self" trade gold.
-    const selfWeight =
-      Number(game.config().trainGold("self", 0, player)) / maxTradeGold;
-    for (const unit of player.units(
-      UnitType.City,
-      UnitType.Port,
-      UnitType.Factory,
-    )) {
-      if (unitToCluster.has(unit)) {
-        result.push({
-          tile: unit.tile(),
-          cluster: unitToCluster.get(unit)!,
-          weight: selfWeight,
-        });
-      }
-    }
-
-    // Neighbor structures — all non-embargoed non-bot neighbors.
-    for (const neighbor of player.nearby()) {
-      if (!neighbor.isPlayer()) continue;
-      if (neighbor.type() === PlayerType.Bot) continue;
-      if (!player.canTrade(neighbor)) continue;
-      const relType = player.isOnSameTeam(neighbor)
-        ? "team"
-        : player.isAlliedWith(neighbor)
-          ? "ally"
-          : "other";
-      const weight =
-        Number(game.config().trainGold(relType, 0, player)) / maxTradeGold;
-      for (const unit of neighbor.units(
-        UnitType.City,
-        UnitType.Port,
-        UnitType.Factory,
-      )) {
-        if (unitToCluster.has(unit)) {
-          result.push({
-            tile: unit.tile(),
-            cluster: unitToCluster.get(unit)!,
-            weight,
-          });
-        }
-      }
-    }
-
-    return result;
-  }
-
-  /**
-   * Returns the summed cluster-deduplicated connectivity weight for a candidate
-   * tile. Stations outside [minRangeSquared, stationRangeSquared] are ignored.
-   * Per cluster the max weight of any station in range is taken; isolated
-   * stations (no cluster) contribute their individual weights.
-   */
-  private computeConnectivityScore(
-    tile: TileRef,
-    reachableStations: Array<{
-      tile: TileRef;
-      cluster: Cluster | null;
-      weight: number;
-    }>,
-    minRangeSquared: number,
-    stationRangeSquared: number,
-  ): number {
-    const clustersInRange = new Map<Cluster, number>();
-    let isolatedWeight = 0;
-    for (const { tile: stationTile, cluster, weight } of reachableStations) {
-      const dist = this.game.euclideanDistSquared(tile, stationTile);
-      if (dist < minRangeSquared || dist > stationRangeSquared) continue;
-      if (cluster !== null) {
-        clustersInRange.set(
-          cluster,
-          Math.max(clustersInRange.get(cluster) ?? 0, weight),
-        );
-      } else {
-        isolatedWeight += weight;
-      }
-    }
-    let score = isolatedWeight;
-    for (const cw of clustersInRange.values()) score += cw;
-    return score;
-  }
-
-  /**
-   * Value function for cities.
-   * Inherits interior placement criteria (elevation, border distance, spacing)
-   * and adds cluster-connectivity scoring so cities prefer positions that extend
-   * or bridge the existing rail network. Connectivity is difficulty-gated.
-   */
-  private cityValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const player = this.player;
-    const borderTiles = player.borderTiles();
-    const otherUnits = player.units(UnitType.City);
-    const { borderSpacing, structureSpacing } = this.spacingConstants();
-    const stationRange = game.config().trainStationMaxRange();
-    const stationRangeSquared = stationRange * stationRange;
-    const { difficulty } = game.config().gameConfig();
-    const useConnectionScore = this.shouldUseConnectivityScore(difficulty);
-
-    const reachableStations = useConnectionScore
-      ? this.getOrBuildReachableStations()
-      : [];
-    const minRangeSquared = game.config().trainStationMinRange() ** 2;
-
-    // Cross-type spacing: prefer to be away from factories.
-    const factoryTiles: Set<TileRef> = new Set(
-      player.units(UnitType.Factory).map((u) => u.tile()),
-    );
-
-    return (tile) => {
-      let w = 0;
-
-      w += game.magnitude(tile);
-
-      // Clamped at borderSpacing, so the ring search may stop there.
-      const closestBorderDist = nearestTileDistCapped(
-        game,
-        borderTiles,
-        tile,
-        borderSpacing,
-      );
-      w += Math.min(closestBorderDist, borderSpacing);
-
-      const otherTiles: Set<TileRef> = new Set(otherUnits.map((u) => u.tile()));
-      otherTiles.delete(tile);
-      const d = nearestTileDist(game, otherTiles, tile);
-      if (d !== Infinity) w += Math.min(d, structureSpacing);
-
-      // Prefer to be away from factories (cross-type spacing)
-      const d2 = nearestTileDist(game, factoryTiles, tile);
-      if (d2 !== Infinity) w += Math.min(d2, structureSpacing);
-
-      if (!useConnectionScore) {
-        return w;
-      }
-
-      w +=
-        this.computeConnectivityScore(
-          tile,
-          reachableStations,
-          minRangeSquared,
-          stationRangeSquared,
-        ) * structureSpacing;
-
-      return w;
-    };
-  }
-
-  /**
-   * Value function for SAM launchers.
-   * Prefers elevation, distance from border, spacing, and proximity to protectable structures.
-   * On harder difficulties, weights by structure level and considers existing SAM coverage.
-   */
-  private samLauncherValue(): (tile: TileRef) => number {
-    const game = this.game;
-    const player = this.player;
-    const borderTiles = player.borderTiles();
-    const otherUnits = player.units(UnitType.SAMLauncher);
-    const { borderSpacing, structureSpacing } = this.spacingConstants();
-
-    const { difficulty } = game.config().gameConfig();
-    const weightByLevel =
-      difficulty === Difficulty.Hard || difficulty === Difficulty.Impossible;
-
-    const protectEntries: { tile: TileRef; weight: number }[] = [];
-    for (const unit of player.units()) {
-      switch (unit.type()) {
-        case UnitType.City:
-        case UnitType.Factory:
-        case UnitType.MissileSilo:
-        case UnitType.Port:
-        case UnitType.Reactor:
-          protectEntries.push({
-            tile: unit.tile(),
-            weight: weightByLevel ? unit.level() : 1,
-          });
-      }
-    }
-    const range = game.config().defaultSamRange();
-    const rangeSquared = range * range;
-
-    const useCoverageWeighting =
-      difficulty !== Difficulty.Easy && this.random.nextInt(0, 100) < 25;
-
-    // Pre-compute existing SAM coverage for each protectable structure
-    let structureCoverage: Map<TileRef, number> | null = null;
-    if (useCoverageWeighting) {
-      structureCoverage = new Map<TileRef, number>();
-      const existingSams = player.units(UnitType.SAMLauncher);
-      for (const entry of protectEntries) {
-        let coverageScore = 0;
-        for (const sam of existingSams) {
-          const samRange = game.config().samRange(sam.level());
-          const dist = game.euclideanDistSquared(entry.tile, sam.tile());
-          if (dist <= samRange * samRange) {
-            coverageScore += sam.level();
-          }
-        }
-        structureCoverage.set(entry.tile, coverageScore);
-      }
-    }
-
-    return (tile) => {
-      let w = 0;
-
-      // Prefer higher elevations
-      w += game.magnitude(tile);
-
-      // Prefer to be away from the border
-      const closestBorderDist = nearestTileDistCapped(
-        game,
-        borderTiles,
-        tile,
-        borderSpacing,
-      );
-      // Infinity here also means "farther than borderSpacing", which still
-      // earns the clamped term; only an empty border set contributes nothing.
-      if (borderTiles.size > 0) {
-        w += Math.min(closestBorderDist, borderSpacing);
-      }
-
-      // Prefer to be away from other structures of the same type
-      const otherTiles: Set<TileRef> = new Set(otherUnits.map((u) => u.tile()));
-      otherTiles.delete(tile);
-      const d = nearestTileDist(game, otherTiles, tile);
-      if (d !== Infinity) w += Math.min(d, structureSpacing);
-
-      // Prefer to be in range of other structures (skip on easy difficulty)
-      if (difficulty !== Difficulty.Easy) {
-        for (const entry of protectEntries) {
-          const distanceSquared = game.euclideanDistSquared(tile, entry.tile);
-          if (distanceSquared > rangeSquared) continue;
-          if (useCoverageWeighting && structureCoverage !== null) {
-            const coverage = structureCoverage.get(entry.tile) ?? 0;
-            const coverageWeight = 1 / (1 + coverage);
-            w += structureSpacing * entry.weight * coverageWeight;
-          } else {
-            w += structureSpacing * entry.weight;
-          }
-        }
-      }
-
-      return w;
-    };
-  }
-
-  /** Shared spacing constants derived from atom bomb range. */
-  private spacingConstants(): {
-    borderSpacing: number;
-    structureSpacing: number;
-  } {
-    const borderSpacing = this.game
-      .config()
-      .nukeMagnitudes(UnitType.AtomBomb).outer;
-    return { borderSpacing, structureSpacing: borderSpacing * 2 };
-  }
 }
 
 export const NationStructureBehaviorSnapshot = snapshotType({
   name: "NationStructureBehavior",
-  version: 1,
+  version: 2,
   schema: z.object({
     lastStructureTick: zInt().nullable(),
     placementsCount: zInt(),
     builtCrowdedMapFirstStructure: z.boolean(),
     hasHighStartingGold: z.boolean().nullable(),
     postSaveUpStartTick: zInt().nullable(),
+    nukeFund: z.bigint(),
+    nukeFundEarned: z.bigint().nullable(),
   }),
+  migrations: {
+    // v1 nations set nothing aside for a runaway leader
+    1: (d) => ({ ...d, nukeFund: 0n, nukeFundEarned: null }),
+  },
 });

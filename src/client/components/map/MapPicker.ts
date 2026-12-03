@@ -3,6 +3,7 @@ import {
   GameMapType,
   MapCategory,
   mapCategoryOrder,
+  listedMaps,
   MapInfo,
   maps,
 } from "@openfront/engine-api/game/GameTypes";
@@ -15,7 +16,7 @@ import "./MapDisplay";
 type MapTab = "featured" | "all";
 
 // Featured grid order: ranked maps first (1 = first), unranked alphabetical.
-const featuredMaps: MapInfo[] = maps
+const featuredMaps: MapInfo[] = listedMaps
   .filter((m) => m.categories.includes("featured"))
   .sort(
     (a, b) =>
@@ -24,7 +25,7 @@ const featuredMaps: MapInfo[] = maps
   );
 
 function mapsInCategory(category: MapCategory): MapInfo[] {
-  return maps.filter((m) => m.categories.includes(category));
+  return listedMaps.filter((m) => m.categories.includes(category));
 }
 
 @customElement("map-picker")
@@ -70,7 +71,7 @@ export class MapPicker extends LitElement {
   private get filteredMaps(): MapInfo[] {
     if (!this.searchQuery.trim()) return [];
     const query = this.searchQuery.trim().toLowerCase();
-    return maps.filter((m) => {
+    return listedMaps.filter((m) => {
       const name = translateText(m.translationKey).toLowerCase();
       const id = m.id.toLowerCase();
       return name.includes(query) || id.includes(query);
@@ -126,17 +127,19 @@ export class MapPicker extends LitElement {
         type="button"
         aria-expanded=${expanded}
         @click=${() => this.toggleCategory(categoryKey)}
-        class="w-full flex items-center justify-between gap-3 min-h-10 px-3 rounded-md transition-colors duration-150 ${expanded
-          ? "bg-[var(--field-hover)]"
-          : "bg-[var(--field-raised)] hover:bg-[var(--field-hover)]"}"
+        class="w-full flex items-center justify-between gap-3 min-h-10 px-3 rounded-md transition-colors duration-150 ${
+          expanded
+            ? "bg-[var(--field-hover)]"
+            : "bg-[var(--field-raised)] hover:bg-[var(--field-hover)]"
+        }"
       >
         <span
           class="flex items-center gap-3 text-sm font-medium text-white normal-case tracking-normal"
         >
           <svg
-            class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${expanded
-              ? "rotate-90"
-              : ""}"
+            class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+              expanded ? "rotate-90" : ""
+            }"
             viewBox="0 0 12 12"
             fill="currentColor"
             aria-hidden="true"
@@ -147,9 +150,11 @@ export class MapPicker extends LitElement {
         </span>
         <span class="text-xs font-medium text-white/40">${mapList.length}</span>
       </button>
-      ${expanded
-        ? html`<div class="mt-3">${this.renderMapGrid(mapList)}</div>`
-        : null}
+      ${
+        expanded
+          ? html`<div class="mt-3">${this.renderMapGrid(mapList)}</div>`
+          : null
+      }
     </div>`;
   }
 
@@ -180,16 +185,18 @@ export class MapPicker extends LitElement {
       <button
         type="button"
         aria-expanded=${anyExpanded}
-        title=${anyExpanded
-          ? translateText("common.collapse_all")
-          : translateText("common.expand_all")}
+        title=${
+          anyExpanded
+            ? translateText("common.collapse_all")
+            : translateText("common.expand_all")
+        }
         @click=${() => this.toggleExpandAll()}
         class="h-9 flex items-center gap-1.5 px-3 rounded-md bg-[var(--field-raised)] hover:bg-[var(--field-hover)] text-sm font-medium text-white/70 hover:text-white transition-colors duration-150"
       >
         <svg
-          class="w-3 h-3 shrink-0 transition-transform duration-200 ${anyExpanded
-            ? "rotate-180"
-            : ""}"
+          class="w-3 h-3 shrink-0 transition-transform duration-200 ${
+            anyExpanded ? "rotate-180" : ""
+          }"
           viewBox="0 0 12 12"
           fill="currentColor"
           aria-hidden="true"
@@ -197,9 +204,11 @@ export class MapPicker extends LitElement {
           <path d="M2 4l4 5 4-5z" />
         </svg>
         <span class="hidden sm:inline">
-          ${anyExpanded
-            ? translateText("common.collapse_all")
-            : translateText("common.expand_all")}
+          ${
+            anyExpanded
+              ? translateText("common.collapse_all")
+              : translateText("common.expand_all")
+          }
         </span>
       </button>
     </div>`;
@@ -262,20 +271,22 @@ export class MapPicker extends LitElement {
     return html`
       <div class="space-y-8">
         <div class="setup-map-toolbar">
-          ${isSearching
-            ? null
-            : html`<div
-                  role="tablist"
-                  aria-label="${translateText("map.map")}"
-                  class="setup-map-tabs"
-                >
-                  ${this.renderTabButton(
-                    "featured",
-                    translateText("map.featured"),
-                  )}
-                  ${this.renderTabButton("all", translateText("map.all"))}
-                </div>
-                ${this.activeTab === "all" ? this.renderExpandToggle() : null}`}
+          ${
+            isSearching
+              ? null
+              : html`<div
+                    role="tablist"
+                    aria-label="${translateText("map.map")}"
+                    class="setup-map-tabs"
+                  >
+                    ${this.renderTabButton(
+                      "featured",
+                      translateText("map.featured"),
+                    )}
+                    ${this.renderTabButton("all", translateText("map.all"))}
+                  </div>
+                  ${this.activeTab === "all" ? this.renderExpandToggle() : null}`
+          }
         </div>
         ${isSearching ? this.renderSearchResults() : this.renderActiveTab()}
       </div>

@@ -1,9 +1,12 @@
 {
+  "$schema": "../../../info.schema.json",
   "id": "BrainRot",
   "name": "Brain Rot",
   "translation_key": "map.brainrot",
-  "categories": ["arcade", "new"],
-  "multiplayer_frequency": 50,
+  "categories": ["arcade"],
+  "author": "Patrick Plays Badly",
+  "description": "Think of a number between 5 and 8. Studies have shown your answer will be near equal to the number of folds (gyrus) in your brain. The average person has near 200+ folds! How did you stack up?",
+
   "nations": [
     {
       "coordinates": [760, 760],
@@ -128,7 +131,7 @@
 
     {
       "coordinates": [1740, 960],
-      "name": "Wemickes Area"
+      "name": "Wernicke Area"
     },
     {
       "coordinates": [1770, 970],
@@ -193,9 +196,9 @@
 
   "layers": [
     {
-      "id": "brland",
+      "id": "brainland",
       "placement": "land",
-      "alpha": 0.75,
+      "alpha": 0.7,
       "nukeable": true
     }
   ],

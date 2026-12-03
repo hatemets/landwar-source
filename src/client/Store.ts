@@ -161,17 +161,21 @@ export class StoreModal extends BaseModal {
         data-store-buy
         data-price=${price}
         ?disabled=${owned || busy}
-        class="mt-2 w-full rounded-lg px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors ${owned
-          ? "cursor-default bg-white/10 text-white/50"
-          : "bg-malibu-blue hover:bg-aquarius disabled:opacity-50"}"
+        class="mt-2 w-full rounded-lg px-3 py-2 text-xs font-black uppercase tracking-wider text-white transition-colors ${
+          owned
+            ? "cursor-default bg-white/10 text-white/50"
+            : "bg-malibu-blue hover:bg-aquarius disabled:opacity-50"
+        }"
         @click=${(event: Event) => {
           event.stopPropagation();
           void this.buy(resolved);
         }}
       >
-        ${owned
-          ? translateText("store.owned")
-          : translateText("store.buy", { price: price.toLocaleString() })}
+        ${
+          owned
+            ? translateText("store.owned")
+            : translateText("store.buy", { price: price.toLocaleString() })
+        }
       </button>`}
     ></cosmetic-card>`;
   }
@@ -207,12 +211,14 @@ export class StoreModal extends BaseModal {
           />
         </div>
       </div>
-      ${this.shortfall
-        ? html`<insufficient-currency-dialog
-            .info=${this.shortfall}
-            @close=${() => (this.shortfall = null)}
-          ></insufficient-currency-dialog>`
-        : nothing}
+      ${
+        this.shortfall
+          ? html`<insufficient-currency-dialog
+              .info=${this.shortfall}
+              @close=${() => (this.shortfall = null)}
+            ></insufficient-currency-dialog>`
+          : nothing
+      }
     `;
   }
 
@@ -236,22 +242,26 @@ export class StoreModal extends BaseModal {
     }
     const groups = this.groups(tab === "flags" ? "flags" : "patterns");
     return html`
-      ${this.me === false
-        ? signedOutNotice(
-            () => window.showPage?.("page-signin"),
-            translateText("store.login_required"),
-          )
-        : nothing}
-      ${groups.length === 0
-        ? html`<p class="p-8 text-center text-white/60">
-            ${translateText("store.empty")}
-          </p>`
-        : html`<div
-            data-store-grid=${tab}
-            class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
-          >
-            ${groups.map((group) => this.renderCard(group))}
-          </div>`}
+      ${
+        this.me === false
+          ? signedOutNotice(
+              () => window.showPage?.("page-signin"),
+              translateText("store.login_required"),
+            )
+          : nothing
+      }
+      ${
+        groups.length === 0
+          ? html`<p class="p-8 text-center text-white/60">
+              ${translateText("store.empty")}
+            </p>`
+          : html`<div
+              data-store-grid=${tab}
+              class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+            >
+              ${groups.map((group) => this.renderCard(group))}
+            </div>`
+      }
     `;
   }
 }

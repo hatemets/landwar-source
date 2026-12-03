@@ -15,6 +15,20 @@ import { GameView, PlayerView } from "../../../src/client/view";
 vi.mock("../../../src/client/Utils", () => ({
   translateText: vi.fn((key: string) => key),
 }));
+// Break SAMs sizing has its own tests (SalvoPlanner.test.ts): here two SAM
+// missiles on the path, so breaking them and landing one takes three bombs.
+vi.mock("../../../src/client/controllers/SalvoPlanner", () => ({
+  breakSamsSizing: vi.fn(
+    (
+      _game: unknown,
+      _type: unknown,
+      _tile: unknown,
+      _up: unknown,
+      _extra: number,
+      max: number,
+    ) => ({ amount: Math.min(3, max), interceptions: 2, canBreak: max >= 3 }),
+  ),
+}));
 vi.mock("@openfront/engine-lib/Format", () => ({
   renderNumber: vi.fn((num: number) => num.toString()),
 }));
@@ -656,6 +670,7 @@ describe("RadialMenuElements", () => {
         `upgrade_${UnitType.AtomBomb}_2`,
         `upgrade_${UnitType.AtomBomb}_5`,
         `upgrade_${UnitType.AtomBomb}_max`,
+        `upgrade_${UnitType.AtomBomb}_break_sams`,
       ];
 
       // Gold for five bombs but only two loaded tubes (level-2 silo):
@@ -671,6 +686,7 @@ describe("RadialMenuElements", () => {
         false,
         true,
         false,
+        true, // two loaded tubes cannot break two SAM missiles and land one
       ]);
       options[3].action!(mockParams);
       expect(mockParams.eventBus.emit).toHaveBeenLastCalledWith(
@@ -688,6 +704,7 @@ describe("RadialMenuElements", () => {
         false,
         false,
         true,
+        false,
         false,
       ]);
       options[3].action!(mockParams);
@@ -715,10 +732,16 @@ describe("RadialMenuElements", () => {
         false,
         false,
         false,
+        false,
       ]);
       options[3].action!(mockParams);
       expect(mockParams.eventBus.emit).toHaveBeenLastCalledWith(
         expect.objectContaining({ amount: 12 }),
+      );
+      // Break SAMs sends the sized amount in one intent.
+      options[4].action!(mockParams);
+      expect(mockParams.eventBus.emit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ unit: UnitType.AtomBomb, amount: 3 }),
       );
     });
   });

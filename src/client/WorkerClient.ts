@@ -1,7 +1,9 @@
+import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   Cell,
+  HumanDisconnects,
   HumanStatsSnapshot,
   PlayerActions,
   PlayerBorderTiles,
@@ -14,9 +16,12 @@ import {
   GameUpdateViewData,
 } from "@openfront/engine-api/game/GameUpdates";
 import { MapFiles } from "@openfront/engine-api/game/MapFiles";
+import { SnapshotHeader } from "@openfront/engine-api/game/SnapshotHeader";
 import { ClientID, GameStartInfo, Turn } from "@openfront/engine-api/Schemas";
 import {
+  EditorCommandMessage,
   InitMessage,
+  ReadSnapshotHeaderMessage,
   WorkerMessage,
 } from "@openfront/engine-api/worker/WorkerMessages";
 import {
@@ -37,6 +42,53 @@ export async function createGameWorker(): Promise<Worker> {
   return new GameWorker();
 }
 
+// A header is one decode of a few MB; far past that, the worker is stuck.
+const READ_SNAPSHOT_HEADER_TIMEOUT_MS = 30_000;
+
+/**
+ * Reads a snapshot's header on a worker of its own: the page can't load the
+ * engine, and a resume has to know the game's config and humans before it
+ * can start one. The bytes are copied, not transferred, so the caller can
+ * still start the game from them.
+ */
+/** readSnapshotHeader's worker read the bytes and found no snapshot it decodes. */
+export class UnreadableSnapshotError extends Error {}
+
+export async function readSnapshotHeader(
+  snapshot: Uint8Array,
+): Promise<SnapshotHeader> {
+  const worker = await createGameWorker();
+  try {
+    return await new Promise<SnapshotHeader>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("Timed out reading the snapshot")),
+        READ_SNAPSHOT_HEADER_TIMEOUT_MS,
+      );
+      worker.addEventListener("message", (e: MessageEvent<WorkerMessage>) => {
+        if (e.data.type !== "read_snapshot_header_result") return;
+        clearTimeout(timer);
+        if (e.data.header === null) {
+          reject(
+            new UnreadableSnapshotError(e.data.error ?? "Not a game snapshot"),
+          );
+        } else {
+          resolve(e.data.header);
+        }
+      });
+      worker.addEventListener("error", (e: ErrorEvent) => {
+        clearTimeout(timer);
+        reject(new Error(e.message || "The snapshot reader failed"));
+      });
+      worker.postMessage({
+        type: "read_snapshot_header",
+        snapshot,
+      } satisfies ReadSnapshotHeaderMessage);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 export class WorkerClient {
   private worker: Worker | null = null;
   private isInitialized = false;
@@ -50,6 +102,11 @@ export class WorkerClient {
     private clientID: ClientID | undefined,
     /** Resume from this game snapshot instead of starting a new game. */
     private snapshotToRestore?: Uint8Array,
+    /**
+     * The scenario editor: start an editor engine on these map files
+     * instead of loading the game's map.
+     */
+    private editorMap?: MapFiles,
   ) {
     this.messageHandlers = new Map();
   }
@@ -93,7 +150,9 @@ export class WorkerClient {
     const created = createGameWorker();
     let map: MapFiles;
     try {
-      map = await loadMapFiles(terrainMapFileLoader, gameMap, gameMapSize);
+      map =
+        this.editorMap ??
+        (await loadMapFiles(terrainMapFileLoader, gameMap, gameMapSize));
     } catch (err) {
       // Nothing will use the worker; don't leave it running.
       created.then(
@@ -127,6 +186,7 @@ export class WorkerClient {
         clientID: this.clientID,
         map,
         snapshot: this.snapshotToRestore,
+        editor: this.editorMap !== undefined,
       };
       worker.postMessage(init, mapFilesTransfer(map));
 
@@ -154,6 +214,32 @@ export class WorkerClient {
     this.worker!.postMessage({
       type: "turn",
       turn,
+    });
+  }
+
+  /**
+   * Applies one command in an editor engine. Its updates reach the
+   * callback given to start() before this resolves, with the map files
+   * if the command was `export_terrain`. Rejects if the engine refused it,
+   * having changed nothing.
+   */
+  editorCommand(command: EditorCommand): Promise<MapFiles | undefined> {
+    return new Promise((resolve, reject) => {
+      if (!this.isInitialized) {
+        reject(new Error("Worker not initialized"));
+        return;
+      }
+      const messageId = generateID();
+      this.messageHandlers.set(messageId, (message) => {
+        if (message.type !== "editor_command_result") return;
+        if (message.error !== undefined) reject(new Error(message.error));
+        else resolve(message.map);
+      });
+      this.worker!.postMessage({
+        type: "editor_command",
+        id: messageId,
+        command,
+      } satisfies EditorCommandMessage);
     });
   }
 
@@ -218,6 +304,25 @@ export class WorkerClient {
 
   /** Every human's stats as they stand now (see HumanStats.ts). */
   humanStats(): Promise<HumanStatsSnapshot> {
+    return this.askHumans("human_stats", (message) =>
+      message.type === "human_stats_result" ? message.result : undefined,
+    );
+  }
+
+  /**
+   * The tick and who is disconnected right now, without the stats (see
+   * HumanStats.ts): no copy of every player's stats where they aren't needed.
+   */
+  humanDisconnects(): Promise<HumanDisconnects> {
+    return this.askHumans("human_disconnects", (message) =>
+      message.type === "human_disconnects_result" ? message.result : undefined,
+    );
+  }
+
+  private askHumans<T>(
+    type: "human_stats" | "human_disconnects",
+    read: (message: WorkerMessage) => T | undefined,
+  ): Promise<T> {
     return new Promise((resolve, reject) => {
       if (!this.isInitialized) {
         reject(new Error("Worker not initialized"));
@@ -225,7 +330,7 @@ export class WorkerClient {
       }
 
       const messageId = generateID();
-      // The worker has no error reply for this request: a failure there
+      // The worker has no error reply for these requests: a failure there
       // surfaces here as the timeout.
       const cleanup = (timer: ReturnType<typeof setTimeout>) => {
         clearTimeout(timer);
@@ -233,21 +338,19 @@ export class WorkerClient {
       };
       const timeout = setTimeout(() => {
         cleanup(timeout);
-        console.warn(`human_stats request timed out (request ${messageId})`);
-        reject(new Error("human_stats request timed out"));
+        console.warn(`${type} request timed out (request ${messageId})`);
+        reject(new Error(`${type} request timed out`));
       }, 5000);
 
       this.messageHandlers.set(messageId, (message) => {
-        if (message.type === "human_stats_result") {
+        const result = read(message);
+        if (result !== undefined) {
           cleanup(timeout);
-          resolve(message.result);
+          resolve(result);
         }
       });
 
-      this.worker!.postMessage({
-        type: "human_stats",
-        id: messageId,
-      });
+      this.worker!.postMessage({ type, id: messageId });
     });
   }
 
@@ -325,6 +428,7 @@ export class WorkerClient {
     x?: number,
     y?: number,
     units?: readonly PlayerBuildableUnitType[],
+    includeBuildPreview = false,
   ): Promise<BuildableUnit[]> {
     return new Promise((resolve, reject) => {
       if (!this.isInitialized) {
@@ -333,12 +437,21 @@ export class WorkerClient {
       }
 
       const messageId = generateID();
+      const cleanup = () => {
+        clearTimeout(timeout);
+        this.messageHandlers.delete(messageId);
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error("player_buildables request timed out"));
+      }, 5000);
 
       this.messageHandlers.set(messageId, (message) => {
         if (
           message.type === "player_buildables_result" &&
           message.result !== undefined
         ) {
+          cleanup();
           resolve(message.result);
         }
       });
@@ -350,6 +463,7 @@ export class WorkerClient {
         x,
         y,
         units,
+        includeBuildPreview,
       });
     });
   }

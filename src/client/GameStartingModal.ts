@@ -1,6 +1,5 @@
 import { LitElement, html, nothing } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import "./components/ConquestGlobe";
 import {
   CONQUEST_NATION_COLORS,
   type ConquestGlobe,
@@ -31,21 +30,23 @@ export class GameStartingModal extends LitElement {
     const isVisible = this.isVisible;
     return html`
       <div
-        class="fixed inset-0 z-[9998] bg-[var(--field-ink)] text-[var(--field-paper)] transition-opacity duration-150 ${isVisible
-          ? "opacity-100 visible"
-          : "opacity-0 invisible"}"
+        class="fixed inset-0 z-[9998] bg-[var(--field-ink)] text-[var(--field-paper)] transition-opacity duration-150 ${
+          isVisible ? "opacity-100 visible" : "opacity-0 invisible"
+        }"
         role="status"
         aria-live="polite"
       >
-        ${isVisible
-          ? html`<conquest-globe
-              class="absolute inset-0"
-              stars
-              exclusive
-              fill="0.62"
-              lift="0.06"
-            ></conquest-globe>`
-          : nothing}
+        ${
+          isVisible
+            ? html`<conquest-globe
+                class="absolute inset-0"
+                stars
+                exclusive
+                fill="0.62"
+                lift="0.06"
+              ></conquest-globe>`
+            : nothing
+        }
         <div
           class="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 px-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))] text-center pointer-events-none"
         >
@@ -60,8 +61,9 @@ export class GameStartingModal extends LitElement {
               (share, i) =>
                 html`<span
                   class="block h-full"
-                  style="width: ${share *
-                  100}%; background: ${CONQUEST_NATION_COLORS[i]}"
+                  style="width: ${
+                    share * 100
+                  }%; background: ${CONQUEST_NATION_COLORS[i]}"
                 ></span>`,
             )}
           </div>

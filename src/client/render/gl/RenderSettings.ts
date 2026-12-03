@@ -371,11 +371,30 @@ export interface RenderSettings {
     allyColorG: number;
     allyColorB: number;
   };
+  salvoCard: {
+    textScale: number; // CSS px per font em — the count's on-screen size
+    padX: number; // CSS px — card padding beside the digits
+    padY: number; // CSS px — card padding above and below the digits
+    offsetY: number; // CSS px — card center above the missile (negative = up)
+    cornerRadius: number; // CSS px
+    borderWidth: number; // CSS px — border colored by launcher relation
+    fillAlpha: number; // card background opacity (0–1)
+    fadeMs: number; // cross-fade time when the count changes
+  };
   moveIndicator: {
     rippleRadius: number; // screen px — outer radius of the ground ripples
     pinSize: number; // screen px — half-height of the beacon diamond
     lineWidth: number; // screen px — ripple stroke width
     duration: number; // ms — total animation lifetime
+  };
+  rangeCircle: {
+    allianceColorR: number; // nuke breaks an alliance, no traitor mark
+    allianceColorG: number;
+    allianceColorB: number;
+    traitorColorR: number; // flashes between white and this — nuke marks you a traitor
+    traitorColorG: number;
+    traitorColorB: number;
+    flashHz: number; // traitor flash frequency
   };
   samRadius: {
     strokeWidth: number; // ring half-width in world units

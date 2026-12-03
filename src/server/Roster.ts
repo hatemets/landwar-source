@@ -23,13 +23,50 @@ export class Roster {
   // this game at least once. Survives forgetReconnect, unlike the reconnect
   // mapping, so a returning player can skip the single-use Turnstile re-check.
   private admitted = new Set<string>();
+  private pendingAttempts = new Map<string, Set<string>>();
   private kicked = new Set<string>();
   private disconnected = new Map<ClientID, boolean>();
+
+  markAdmitted(persistentID: string, attemptID?: string): void {
+    this.admitted.add(persistentID);
+    if (attemptID !== undefined) {
+      let attempts = this.pendingAttempts.get(persistentID);
+      if (attempts === undefined) {
+        attempts = new Set<string>();
+        this.pendingAttempts.set(persistentID, attempts);
+      }
+      attempts.add(attemptID);
+    }
+  }
+
+  hasEverBeenSeated(persistentID: string): boolean {
+    for (const client of this.everyone.values()) {
+      if (client.persistentID === persistentID) return true;
+    }
+    return false;
+  }
+
+  unmarkAdmitted(persistentID: string, attemptID?: string): void {
+    if (this.hasEverBeenSeated(persistentID)) return;
+    if (attemptID !== undefined) {
+      const attempts = this.pendingAttempts.get(persistentID);
+      if (attempts !== undefined) {
+        attempts.delete(attemptID);
+        if (attempts.size > 0) return;
+        this.pendingAttempts.delete(persistentID);
+      }
+    } else {
+      if ((this.pendingAttempts.get(persistentID)?.size ?? 0) > 0) return;
+      this.pendingAttempts.delete(persistentID);
+    }
+    this.admitted.delete(persistentID);
+  }
 
   add(client: Client): void {
     this.sockets.add(client.ws);
     this.reconnectable.set(client.persistentID, client.clientID);
     this.admitted.add(client.persistentID);
+    this.pendingAttempts.delete(client.persistentID);
     this.connected.push(client);
     this.everyone.set(client.clientID, client);
   }
@@ -72,6 +109,7 @@ export class Roster {
   // persistentID. Returns the clients it dropped.
   kick(client: Client): Client[] {
     this.kicked.add(client.persistentID);
+    this.pendingAttempts.delete(client.persistentID);
     const dropped = this.connected.filter(
       (c) => c.persistentID === client.persistentID,
     );
@@ -117,6 +155,28 @@ export class Roster {
   // everywhere a "player" is meant: the lobby cap, gameStartInfo, the votes.
   players(): Client[] {
     return this.connected.filter((c) => !c.spectator);
+  }
+
+  // Disconnected non-spectator clients who still hold a reconnect mapping
+  // (e.g., during prestart socket churn) and are not kicked.
+  public reconnectableNonSpectators(): Client[] {
+    if (this.reconnectable.size === 0) return [];
+    const connectedSet = new Set(this.connected);
+    const seen = new Set<ClientID>();
+    const result: Client[] = [];
+    for (const [persistentID, clientID] of this.reconnectable) {
+      if (this.isKicked(persistentID) || seen.has(clientID)) continue;
+      const client = this.everyone.get(clientID);
+      if (client === undefined || connectedSet.has(client) || client.spectator)
+        continue;
+      seen.add(clientID);
+      result.push(client);
+    }
+    return result;
+  }
+
+  public reconnectableNonSpectatorCount(): number {
+    return this.reconnectableNonSpectators().length;
   }
 
   all(): ReadonlyMap<ClientID, Client> {

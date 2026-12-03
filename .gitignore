@@ -23,10 +23,6 @@ src/assets/
 eslint_out.txt
 tests/perf/output/
 
-# Locally built Go binary (gen-maps uses `go run .`)
-map-generator/map-generator
-map-generator/map-generator.exe
-
 # Staging dir tests/RenderDesktopDescriptor.test.ts creates in the repo root
 # (it needs the CLI copy at the same relative depth as the real one). Cleaned
 # up after each case; ignored so a crashed run cannot dirty the tree.
@@ -46,3 +42,9 @@ BUSINESS-TEST-PLAN.md
 MARKET-STRATEGY.md
 DOMAIN-INCIDENT.md
 ACTION-PLAN.pdf
+# Saved replay records for local testing
+records/*
+!records/demoGame1.json
+
+# Built packages (npm run build:cosmetic-preview)
+dist/

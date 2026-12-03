@@ -33,6 +33,15 @@ export class SettingSlider extends LitElement {
     );
   }
 
+  /**
+   * This component renders into light DOM, so the inner <input>'s native
+   * `change` (fired on release) would bubble to the parent's `@change`
+   * listener alongside the CustomEvent from `handleInput`, with no `detail`.
+   */
+  private stopNativeChange(e: Event) {
+    e.stopPropagation();
+  }
+
   private updateSliderStyle(slider: HTMLInputElement) {
     const percent = ((this.value - this.min) / (this.max - this.min)) * 100;
     const clamped = Math.max(0, Math.min(100, percent));
@@ -76,16 +85,20 @@ export class SettingSlider extends LitElement {
           >
           <span
             class="shrink-0 min-w-[3ch] text-right text-sm font-medium tabular-nums text-white"
-            >${this.formatValue
-              ? this.formatValue(this.value)
-              : `${this.value}${this.unit}`}</span
+            >${
+              this.formatValue
+                ? this.formatValue(this.value)
+                : `${this.value}${this.unit}`
+            }</span
           >
         </div>
-        ${this.description
-          ? html`<div class="text-white/50 text-xs leading-snug">
-              ${this.description}
-            </div>`
-          : null}
+        ${
+          this.description
+            ? html`<div class="text-white/50 text-xs leading-snug">
+                ${this.description}
+              </div>`
+            : null
+        }
         <input
           type="range"
           class="lw-range"
@@ -95,6 +108,7 @@ export class SettingSlider extends LitElement {
           step=${this.step}
           .value=${String(this.value)}
           @input=${this.handleInput}
+          @change=${this.stopNativeChange}
         />
       </div>
     `;

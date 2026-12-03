@@ -3,10 +3,10 @@ import { html, LitElement } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import { translateText } from "../../../client/Utils";
 import { ClientEnv } from "../../ClientEnv";
+import { menuIcon } from "../../components/ui/MenuIcon";
 import { Controller } from "../../Controller";
 import { NewLobbyEvent } from "../../Transport";
 import { GameView } from "../../view";
-import { menuIcon } from "../../components/ui/MenuIcon";
 
 // Shown to non-host players when the host reuses the private lobby for another
 // game. It reacts to NewLobbyEvent (fired when the server broadcasts the

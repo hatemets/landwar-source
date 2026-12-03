@@ -574,9 +574,11 @@ describe("getDefaultKeybinds", () => {
     const keybinds = getDefaultKeybinds(false);
     expect(keybinds.boxSelectWarships).toBe("ShiftLeft");
     expect(keybinds.resetGfx).toBe("KeyR");
+    expect(keybinds.performanceOverlay).toBe("Shift+KeyD");
     expect(keybinds.selectAllWarships).toBe("KeyX");
     expect(keybinds.emojiMenu).toBe("KeyF");
     expect(keybinds.quickChat).toBe("KeyR");
+    expect(keybinds.playerPanel).toBe("KeyI");
     expect(keybinds.targetPlayer).toBe("KeyN");
     expect(keybinds.buildMenuModifier).toBe("ControlLeft");
     expect(keybinds.moveUpArrow).toBe("ArrowUp");
@@ -600,6 +602,14 @@ describe("getDefaultKeybinds", () => {
         }
       }
     }
+    const keybinds = getDefaultKeybinds(false);
+    expect(keybinds.buildScrollModifier).toBe("AltLeft");
+    expect(keybinds.emojiMenuModifier).toBe("AltLeft");
+    // Note: this is related to user_setting.graphics_refresh_modifier, not the actual alt key.
+    expect(keybinds.altKey).toBe("AltLeft");
+    const sharedModifierPair = ["buildScrollModifier", "altKey"] as const;
+    expect(keysMayBeShared(...sharedModifierPair, "AltRight")).toBe(true);
+    expect(keysMayBeShared(...sharedModifierPair, "ShiftRight")).toBe(false);
   });
 
   it("handles Mac-specific modifier keys correctly", () => {
@@ -627,12 +637,12 @@ describe("UserSettings audio volumes", () => {
 describe("UserSettings replay viewer", () => {
   beforeEach(resetUserSettingsState);
 
-  it("is off by default, and remembers being turned on", () => {
-    expect(new UserSettings().replayViewer()).toBe(false);
-    new UserSettings().setReplayViewer(true);
+  it("is on by default, and remembers being turned off", () => {
     expect(new UserSettings().replayViewer()).toBe(true);
     new UserSettings().setReplayViewer(false);
     expect(new UserSettings().replayViewer()).toBe(false);
+    new UserSettings().setReplayViewer(true);
+    expect(new UserSettings().replayViewer()).toBe(true);
   });
 });
 
@@ -731,5 +741,38 @@ describe("UserSettings keybinds with new defaults", () => {
     expect(new UserSettings().keybinds(false).emojiMenuModifier).toBe(
       "AltLeft",
     );
+  });
+});
+
+describe("UserSettings anonymize toggle and privacy options", () => {
+  beforeEach(resetUserSettingsState);
+
+  it("defaults anonymizeToggle to false, cosmetics mode to disable, and hideClanTagInTeams to false", () => {
+    const s = new UserSettings();
+    expect(s.anonymizeToggle()).toBe(false);
+    expect(s.anonymizeCosmeticsMode()).toBe("disable");
+    expect(s.anonymizeHideClanTagInTeams()).toBe(false);
+  });
+
+  it("persists anonymizeToggle, cosmeticsMode (with fallback on unknown), and hideClanTagInTeams", () => {
+    const s = new UserSettings();
+    s.setAnonymizeToggle(true);
+    expect(new UserSettings().anonymizeToggle()).toBe(true);
+
+    for (const mode of [
+      "unchanged",
+      "disable",
+      "random_cosmetics",
+      "random_loadouts",
+    ] as const) {
+      s.setAnonymizeCosmeticsMode(mode);
+      expect(new UserSettings().anonymizeCosmeticsMode()).toBe(mode);
+    }
+    resetUserSettingsState();
+    localStorage.setItem("settings.anonymizeCosmeticsMode", "bogus");
+    expect(new UserSettings().anonymizeCosmeticsMode()).toBe("disable");
+
+    s.setAnonymizeHideClanTagInTeams(true);
+    expect(new UserSettings().anonymizeHideClanTagInTeams()).toBe(true);
   });
 });

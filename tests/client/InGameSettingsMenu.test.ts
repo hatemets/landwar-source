@@ -9,14 +9,16 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { EventBus } from "@openfront/shared/EventBus";
-import en from "../../resources/lang/en.json";
+import type { GraphicsSettingsModal } from "../../src/client/components/GraphicsSettingsModal";
 import {
   SettingsModal,
   ShowSettingsModalEvent,
 } from "../../src/client/hud/layers/SettingsModal";
-import { PauseGameIntentEvent } from "../../src/client/Transport";
+import { AlternateViewEvent } from "../../src/client/InputHandler";
 import "../../src/client/UserSettingModal";
+import { PauseGameIntentEvent } from "../../src/client/Transport";
 import type { UserSettingModal } from "../../src/client/UserSettingModal";
+import { UserSettings } from "../../src/client/UserSettings";
 
 type TestMenu = SettingsModal & { updateComplete: Promise<unknown> };
 type TestSettings = UserSettingModal & {
@@ -155,15 +157,96 @@ describe("in-game menu opens the shared settings modal", () => {
     expect(pauses).toEqual([true]);
   });
 
-  it("offers one way into graphics, not a second advanced-graphics row", async () => {
-    // The in-game-only advanced graphics modal used to sit here as its own
-    // row, duplicating the settings modal's Graphics tab.
+  it("offers direct Graphics access alongside the shared settings", async () => {
     await openMenu();
 
     expect(menu.querySelectorAll("[data-open-settings]")).toHaveLength(1);
-    const strings = en.user_setting as Record<string, string | undefined>;
-    expect(strings.graphics_settings_label).toBeUndefined();
-    expect(menu.textContent).not.toContain("Graphics Settings");
+    expect(menu.querySelectorAll("[data-open-graphics]")).toHaveLength(1);
+  });
+
+  it("opens the graphics panel directly and preserves the pause through Escape", async () => {
+    await openMenu();
+    menu.querySelector<HTMLButtonElement>("[data-open-graphics]")!.click();
+    await settle();
+    const panel = settings.querySelector<GraphicsSettingsModal>(
+      "graphics-settings-modal",
+    )!;
+    await panel.updateComplete;
+    expect(panel.isOpen()).toBe(true);
+    expect(settings.isOpen()).toBe(false);
+    expect(menu.open).toBe(false);
+    expect(panel.querySelector("#name-scale-slider")).not.toBeNull();
+    expect(pauses).toEqual([true]);
+
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    await Promise.resolve();
+    await settle();
+    expect(panel.isOpen()).toBe(false);
+    expect(menu.open).toBe(true);
+    expect(pauses).toEqual([true]);
+    menu.closeModal();
+    expect(pauses).toEqual([true, false]);
+  });
+
+  it("keeps layer updates live from the graphics panel", async () => {
+    settings.mapLayers = [{ id: "forest", placement: "land", alpha: 0.8 }];
+    const visibility = vi.fn();
+    settings.onLayerVisibilityChange = visibility;
+    await openMenu();
+    menu.querySelector<HTMLButtonElement>("[data-open-graphics]")!.click();
+    const panel = settings.querySelector<GraphicsSettingsModal>(
+      "graphics-settings-modal",
+    )!;
+    await panel.updateComplete;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    visibility.mockClear();
+    panel
+      .querySelector("#map-layer-forest-toggle")!
+      .dispatchEvent(new Event("change", { bubbles: true }));
+    expect(visibility).toHaveBeenCalledExactlyOnceWith("forest", false);
+    expect(new UserSettings().graphicsOverrides().mapLayerVisibility).toEqual({
+      forest: false,
+    });
+    panel.close();
+  });
+
+  it("returns from the panel to the shared Graphics tab before returning to the menu", async () => {
+    await openMenu();
+    openSettingsRow()!.click();
+    await settle();
+    settings.setActiveTab("graphics");
+    await settle();
+    settings
+      .querySelector<HTMLButtonElement>("[data-open-graphics-panel]")!
+      .click();
+    await settle();
+    const panel = settings.querySelector<GraphicsSettingsModal>(
+      "graphics-settings-modal",
+    )!;
+    await panel.updateComplete;
+    expect(panel.isOpen()).toBe(true);
+    expect(settings.isOpen()).toBe(false);
+    expect(menu.open).toBe(false);
+    panel.close();
+    await settle();
+    expect(settings.isOpen()).toBe(true);
+    expect(settings.activeTab).toBe("graphics");
+    expect(menu.open).toBe(false);
+    settings.close();
+    await settle();
+    expect(menu.open).toBe(true);
+    expect(pauses).toEqual([true]);
+  });
+
+  it("keeps the menu available if the shared settings instance is missing", async () => {
+    settings.remove();
+    await openMenu();
+    menu.querySelector<HTMLButtonElement>("[data-open-graphics]")!.click();
+    await menu.updateComplete;
+    expect(menu.open).toBe(true);
+    expect(pauses).toEqual([true]);
   });
 
   it("reaches the advanced graphics options through the shared modal", async () => {
@@ -174,8 +257,8 @@ describe("in-game menu opens the shared settings modal", () => {
     settings.setActiveTab("graphics");
     await settle();
     settings
-      .querySelector("#graphics-advanced-toggle")!
-      .dispatchEvent(new Event("change", { bubbles: true }));
+      .querySelector<HTMLButtonElement>("[data-open-graphics-panel]")!
+      .click();
     await settle();
 
     // A sample from each storage section the old modal wrote.
@@ -197,6 +280,46 @@ describe("in-game menu opens the shared settings modal", () => {
     expect(openSettingsRow()).not.toBeNull();
     expect(warn).toHaveBeenCalled();
     expect(pauses).toEqual([true]);
+  });
+
+  it("toggles the terrain view with a switch that shows its state", async () => {
+    const views: boolean[] = [];
+    eventBus.on(AlternateViewEvent, (e) => views.push(e.alternateView));
+    await openMenu();
+    const terrain = () =>
+      menu.querySelector<HTMLButtonElement>("[data-toggle-terrain]")!;
+    expect(terrain().getAttribute("role")).toBe("switch");
+    expect(terrain().getAttribute("aria-checked")).toBe("false");
+
+    terrain().click();
+    await settle();
+    expect(views).toEqual([true]);
+    expect(terrain().getAttribute("aria-checked")).toBe("true");
+
+    terrain().click();
+    await settle();
+    expect(views).toEqual([true, false]);
+    expect(terrain().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("is a dialog named by its title", async () => {
+    await openMenu();
+    const dialog = menu.querySelector('[role="dialog"]')!;
+    const title = document.getElementById(
+      dialog.getAttribute("aria-labelledby")!,
+    );
+    expect(title?.textContent?.trim()).toBe("user_setting.game_menu_title");
+  });
+
+  it("closes from the header's close button and releases the pause", async () => {
+    await openMenu();
+    menu
+      .querySelector<HTMLButtonElement>('[aria-label="common.close"]')!
+      .click();
+    await settle();
+
+    expect(menu.open).toBe(false);
+    expect(pauses).toEqual([true, false]);
   });
 
   const publicFfa = {

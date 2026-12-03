@@ -4,6 +4,7 @@ import {
   AllPlayers,
   BuildableUnit,
   Cell,
+  Difficulty,
   EmojiMessage,
   GameUpdates,
   Gold,
@@ -22,7 +23,6 @@ import {
   TerraNullius,
   Tick,
   TrainType,
-  TrajectoryTile,
   TransportShipState,
   UnitInfo,
   UnitType,
@@ -40,7 +40,11 @@ import {
   UnitLike,
   UnitPredicate,
 } from "@openfront/engine-api/game/ReadViews";
-import { AllPlayersStats, ClientID } from "@openfront/engine-api/Schemas";
+import {
+  AllPlayersStats,
+  ClientID,
+  GameID,
+} from "@openfront/engine-api/Schemas";
 import { MotionPlanRecord } from "@openfront/engine-lib/game/MotionPlans";
 import type { EngineConfig } from "../configuration/EngineConfig";
 import { AbstractGraph } from "../pathfinding/algorithms/AbstractGraph";
@@ -48,6 +52,12 @@ import { PathFinder } from "../pathfinding/types";
 import type { ExecRecord, SnapshotWriter } from "../snapshot/SnapshotContext";
 import { RailNetwork } from "./RailNetwork";
 import { Stats } from "./Stats";
+
+/** Who a human taking over a player is, as their start info gives it. */
+export type PlayerIdentity = Pick<
+  PlayerInfo,
+  "name" | "clanTag" | "isLobbyCreator" | "friends"
+>;
 
 export interface OwnerComp {
   owner: Player;
@@ -73,12 +83,12 @@ export interface UnitParamsMap {
 
   [UnitType.AtomBomb]: {
     targetTile?: number;
-    trajectory: TrajectoryTile[];
+    trajectory: TileRef[];
   };
 
   [UnitType.HydrogenBomb]: {
     targetTile?: number;
-    trajectory: TrajectoryTile[];
+    trajectory: TileRef[];
   };
 
   [UnitType.MIRV]: {
@@ -88,7 +98,7 @@ export interface UnitParamsMap {
 
   [UnitType.MIRVWarhead]: {
     targetTile?: number;
-    trajectory: TrajectoryTile[];
+    trajectory: TileRef[];
   };
 
   [UnitType.TradeShip]: {
@@ -237,7 +247,7 @@ export interface Unit extends UnitLike {
   targetPlayer(): Player | TerraNullius | undefined;
   setTrajectoryIndex(i: number): void;
   trajectoryIndex(): number;
-  trajectory(): TrajectoryTile[];
+  trajectory(): TileRef[];
   setTargetUnit(unit: Unit | undefined): void;
   targetUnit(): Unit | undefined;
   setTargetedBySAM(targeted: boolean): void;
@@ -254,7 +264,7 @@ export interface Unit extends UnitLike {
   transportShipState(): TransportShipState;
   updateTransportShipState(update: Partial<TransportShipState>): void;
   nukeState(): NukeState;
-  updateNukeState(update: Partial<NukeState>): void;
+  updateNukeState(update: Partial<NukeState>, silent?: boolean): void;
 
   health(): number;
   /** Effective max health, including any warship veterancy bonus. */
@@ -277,9 +287,6 @@ export interface Unit extends UnitLike {
 
   // SAMs & Missile Silos
   launch(): void;
-  // Silos: reserves the earliest free departure tick (at least one after the
-  // last reserved one, never before now) and returns it.
-  reserveNukeDeparture(): Tick;
   reloadMissile(): void;
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
@@ -297,6 +304,11 @@ export interface Unit extends UnitLike {
   level(): number;
   increaseLevel(amount?: number): void;
   decreaseLevel(destroyer?: Player): void;
+  /**
+   * Scenario editor: the structure as if built at this level, not upgraded
+   * to it: loaded, and a SAM at its full range at once.
+   */
+  placeAtLevel(level: number): void;
 }
 
 export interface Embargo {
@@ -316,6 +328,7 @@ export interface Player extends PlayerLike {
   // Basic Info
   smallID(): number;
   info(): PlayerInfo;
+  setPlayerInfo(info: PlayerInfo): void;
   name(): string;
   displayName(): string;
   clanTag(): string | null;
@@ -325,6 +338,9 @@ export interface Player extends PlayerLike {
   isPlayer(): this is Player;
   toString(): string;
   isLobbyCreator(): boolean;
+  /** A scenario nation a human may be assigned (docs/ScenarioEditor.md). */
+  playable(): boolean;
+  setPlayable(playable: boolean): void;
 
   // State & Properties
   isAlive(): boolean;
@@ -364,6 +380,8 @@ export interface Player extends PlayerLike {
 
   // Resources & Troops
   gold(): Gold;
+  /** Sets gold outright, as starting gold is: not counted as income. */
+  setGold(gold: Gold): void;
   addGold(toAdd: Gold, tile?: TileRef): void;
   removeGold(toRemove: Gold): Gold;
 
@@ -406,12 +424,15 @@ export interface Player extends PlayerLike {
   buildableUnits(
     tile: TileRef | null,
     units?: readonly PlayerBuildableUnitType[],
+    includeBuildPreview?: boolean,
   ): BuildableUnit[];
   canBuild(
     type: UnitType,
     targetTile: TileRef,
     validTiles?: TileRef[] | null,
   ): TileRef | false;
+  // Silos that can launch now, nearest to `tile` first (Manhattan).
+  readyNukeSilos(tile: TileRef): Unit[];
   buildUnit<T extends UnitType>(
     type: T,
     spawnTile: TileRef,
@@ -556,6 +577,11 @@ export interface Game extends GameLike {
   teamSpawnArea(team: Team): SpawnArea | undefined;
 
   // Alliances
+  /**
+   * Makes the two players allies from now, as an accepted request does,
+   * for the config's alliance duration. Throws if they already are.
+   */
+  createAlliance(requestor: Player, recipient: Player): MutableAlliance;
   expireAlliance(alliance: Alliance): void;
 
   // Immunity timer
@@ -567,9 +593,11 @@ export interface Game extends GameLike {
   ticks(): Tick;
   inSpawnPhase(): boolean;
   endSpawnPhase(): void;
+  queueViewResync(): void;
   executeNextTick(): GameUpdates;
   /** Adds the whole visible state to this tick's updates (after a restore). */
   addFullStateUpdates(): void;
+  drainPendingUpdates(): GameUpdates;
   drainPackedTileUpdates(): Uint32Array;
   recordMotionPlan(record: MotionPlanRecord): void;
   drainPackedMotionPlans(): Uint32Array | null;
@@ -626,6 +654,17 @@ export interface Game extends GameLike {
   ): Array<{ unit: Unit; distSquared: number }>;
 
   addExecution(...exec: Execution[]): void;
+  executions(): Execution[];
+  removeExecution(exec: Execution): void;
+  takeoverPlayer(
+    player: Player | PlayerID,
+    localClientID: ClientID,
+    identity?: PlayerIdentity,
+  ): void;
+  convertHumanToNation(player: Player | PlayerID, gameID: GameID): Execution;
+  clearHumanPlayer(player: Player | PlayerID): void;
+  clearOtherHumans(keptPlayer: Player | PlayerID): void;
+  applySingleplayerConfig(difficulty?: Difficulty): void;
   displayMessage(
     message: string,
     type: MessageType,
@@ -653,12 +692,39 @@ export interface Game extends GameLike {
 
   // Nations
   nations(): Nation[];
+  // Scenario editor (docs/ScenarioEditor.md)
+  addNation(info: PlayerInfo): Player;
+  removeNation(nation: Player): void;
+  restoreNation(info: PlayerInfo): void;
+  removeAlliance(alliance: Alliance): void;
+  setNationInfo(nation: Player, info: PlayerInfo): void;
+  /**
+   * Writes the authored terrain of the tiles and repairs the terrain around
+   * them, except what waits for endTerrainEdit() (WaterManager.editTerrain).
+   */
+  setTerrain(tiles: readonly TileRef[], terrain: readonly number[]): void;
+  /** Redoes the ocean bit and the depth of water with no coast. */
+  endTerrainEdit(): void;
+  /** The map16x the map generator would make from the minimap. */
+  downscaleMiniMap(): GameMap;
+  /**
+   * Relabels the water components and rebuilds the water graph after
+   * terrain edits. The scenario editor runs it before test play.
+   */
+  rebuildWaterGraph(): void;
 
   numTilesWithFallout(): number;
   stats(): Stats;
 
   addUpdate(update: GameUpdate): void;
   railNetwork(): RailNetwork;
+  /**
+   * Bumped whenever a City, Port or Factory is added or removed (the
+   * structures the rail network connects) and whenever land turns to water
+   * (rail paths route around it), so rail previews can be memoised while
+   * other units churn.
+   */
+  structureVersion(): number;
   /** MIRVs launched so far by anyone; each one raises the next one's price. */
   mirvsLaunched(): number;
   recordMirvLaunch(): void;

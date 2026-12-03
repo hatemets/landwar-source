@@ -15,6 +15,7 @@ import "../../../src/client/hud/layers/PlayerInfoOverlay";
 import type { PlayerInfoOverlay } from "../../../src/client/hud/layers/PlayerInfoOverlay";
 import "../../../src/client/hud/layers/PlayerStats";
 import type { PlayerStats } from "../../../src/client/hud/layers/PlayerStats";
+import { getPlayerIcons } from "../../../src/client/hud/PlayerIcons";
 import type { UnitState } from "../../../src/client/render/types";
 import type { ReplayReader } from "../../../src/client/replay/codec/decode/ReplayReader";
 import type { ReplayFrame } from "../../../src/client/replay/codec/ReplayTypes";
@@ -173,6 +174,22 @@ describe("ReplayGameAdapter", () => {
     expect(adapter.numTilesWithFallout()).toBe(12);
   });
 
+  test("counts the ticks since the spawn phase ended, as GameView does", () => {
+    const startTick = 5;
+    adapter.startTick = () => startTick;
+    try {
+      adapter.update(reader.seek(2), EMPTY, 0, true);
+      expect(adapter.ticksSinceStart()).toBe(0);
+
+      const frame = reader.seek(119);
+      adapter.update(frame, EMPTY, 0, false);
+      expect(adapter.ticksSinceStart()).toBe(frame.tick - startTick);
+      expect(adapter.ticksSinceStart()).toBeGreaterThan(0);
+    } finally {
+      adapter.startTick = () => null;
+    }
+  });
+
   test("a player's name location is where the frame placed it", () => {
     const frame = reader.seek(119);
     const [playerID, placed] = [...frame.names].find(([, n]) => n.size > 0)!;
@@ -201,6 +218,10 @@ describe("ReplayGameAdapter", () => {
       for (const name of alive) expect(text).toContain(name);
       expect(table.querySelectorAll(".stats-table-row").length).toBeGreaterThan(
         0,
+      );
+      // Each with the player's colour by the name.
+      expect(table.querySelectorAll("[data-chip]").length).toBe(
+        table.querySelectorAll(".stats-table-row").length,
       );
     } finally {
       table.remove();
@@ -365,6 +386,44 @@ describe("ReplayGameAdapter", () => {
       adapter.focus = null;
     }
   }, 30_000);
+
+  test("a nuke at unowned land gets the plain icon while a player is followed", () => {
+    const frame = reader.seek(119);
+    adapter.update(frame, EMPTY, 0, false);
+    const owners = adapter
+      .playerViews()
+      .filter((p) => p.isAlive() && p.numTilesOwned() > 0);
+    const [followed, hovered] = owners;
+    const unowned = [...frame.tileState].findIndex(
+      (t, ref) => ref > 0 && (t & 0xfff) === 0,
+    );
+    const ownedByFollowed = [...frame.tileState].findIndex(
+      (t) => (t & 0xfff) === followed.smallID(),
+    );
+    const nukeIcon = (targetTile: number) => {
+      adapter.update(
+        withUnits(frame, [
+          unit(1, UnitType.AtomBomb, hovered.smallID(), { targetTile }),
+        ]),
+        EMPTY,
+        0,
+        false,
+      );
+      return getPlayerIcons({
+        game: adapter.asGameView(),
+        player: hovered as never,
+        firstPlace: null,
+      }).find((i) => i.id === "nuke");
+    };
+    adapter.focus = followed;
+    try {
+      expect(adapter.owner(unowned).isPlayer()).toBe(false);
+      expect(nukeIcon(unowned)?.src).toContain("NukeIconWhite");
+      expect(nukeIcon(ownedByFollowed)?.src).toContain("NukeIconRed");
+    } finally {
+      adapter.focus = null;
+    }
+  });
 
   test("players follow the latest frame, read when the HUD asks", () => {
     const early = reader.seek(0);

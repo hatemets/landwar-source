@@ -132,11 +132,13 @@ export class GraphicsPresetSelector extends LitElement {
           @change=${this.onSelect}
           class="flex-1 min-w-0 h-9 px-3 border border-transparent rounded-md bg-white/[0.06] text-white text-sm cursor-pointer focus:outline-none focus:border-[var(--field-accent)] transition-all"
         >
-          ${selected === CUSTOM_VALUE
-            ? html`<option value=${CUSTOM_VALUE} .selected=${true} disabled>
-                ${translateText("graphics_setting.preset_custom")}
-              </option>`
-            : null}
+          ${
+            selected === CUSTOM_VALUE
+              ? html`<option value=${CUSTOM_VALUE} .selected=${true} disabled>
+                  ${translateText("graphics_setting.preset_custom")}
+                </option>`
+              : null
+          }
           ${BUILTIN_PRESETS.map(
             (preset) =>
               html`<option
@@ -156,18 +158,20 @@ export class GraphicsPresetSelector extends LitElement {
               </option>`,
           )}
         </select>
-        ${selected.startsWith("user:")
-          ? html`
-              <button
-                class="shrink-0 h-9 px-3 inline-flex items-center justify-center rounded-md text-white/60 hover:text-white hover:bg-white/10"
-                aria-label=${translateText("graphics_setting.preset_delete")}
-                title=${translateText("graphics_setting.preset_delete")}
-                @click=${this.onDelete}
-              >
-                ${menuIcon("x", "size-4")}
-              </button>
-            `
-          : null}
+        ${
+          selected.startsWith("user:")
+            ? html`
+                <button
+                  class="shrink-0 h-9 px-3 inline-flex items-center justify-center rounded-md text-white/60 hover:text-white hover:bg-white/10"
+                  aria-label=${translateText("graphics_setting.preset_delete")}
+                  title=${translateText("graphics_setting.preset_delete")}
+                  @click=${this.onDelete}
+                >
+                  ${menuIcon("x", "size-4")}
+                </button>
+              `
+            : null
+        }
       </div>
     `;
   }

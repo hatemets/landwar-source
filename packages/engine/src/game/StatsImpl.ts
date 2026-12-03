@@ -18,10 +18,12 @@ import {
   BOAT_INDEX_LOST,
   BOAT_INDEX_SENT,
   BoatUnit,
+  BoatUnitSchema,
   BoatUnitType,
   BOMB_INDEX_INTERCEPT,
   BOMB_INDEX_LAND,
   BOMB_INDEX_LAUNCH,
+  BombUnitSchema,
   DONATION_BROKE_GOLD_THRESHOLD,
   DONATION_INDEX_GOLD_RECV,
   DONATION_INDEX_GOLD_RECV_BROKE,
@@ -38,6 +40,7 @@ import {
   OTHER_INDEX_DESTROY,
   OTHER_INDEX_LOST,
   OTHER_INDEX_UPGRADE,
+  OtherUnitSchema,
   OtherUnitType,
   PLAYER_INDEX_BOT,
   PLAYER_INDEX_HUMAN,
@@ -71,6 +74,16 @@ const conquest_by_type: Record<PlayerType, number> = {
   [PlayerType.Bot]: PLAYER_INDEX_BOT,
 };
 
+type SampleCache = {
+  peak: number;
+  ddPeak: number;
+  ddTrough: number;
+  peakTroops: number;
+  peakAlliance: number;
+};
+
+const _sampleCache = new WeakMap<NonNullable<PlayerStats>, SampleCache>();
+
 export class StatsImpl implements Stats {
   private data: AllPlayersStats = {};
 
@@ -93,11 +106,20 @@ export class StatsImpl implements Stats {
     return this.data;
   }
 
+  migrateClientID(oldClientID: ClientID, newClientID: ClientID): void {
+    if (oldClientID === newClientID) return;
+    if (oldClientID in this.data) {
+      this.data[newClientID] = this.data[oldClientID];
+      delete this.data[oldClientID];
+    }
+  }
+
   private _makePlayerStats(player: Player): PlayerStats {
     const clientID = player.clientID();
     if (clientID === null) return undefined;
-    if (clientID in this.data) {
-      return this.data[clientID];
+    const existing = this.data[clientID];
+    if (existing !== undefined) {
+      return existing;
     }
     const data = {} satisfies PlayerStats;
     this.data[clientID] = data;
@@ -434,30 +456,113 @@ export class StatsImpl implements Stats {
     troops: BigIntLike,
     allianceCount: number,
   ): void {
-    const p = this._makePlayerStats(player);
-    if (p === undefined) return;
+    const clientID = player.clientID();
+    if (clientID === null) return;
 
-    const t = _bigint(tiles);
-    p.tiles ??= [0n, 0n, 0n];
-    while (p.tiles.length <= TILE_INDEX_DRAWDOWN_TROUGH) p.tiles.push(0n);
-    if (t > p.tiles[TILE_INDEX_PEAK]) p.tiles[TILE_INDEX_PEAK] = t;
-    const peak = p.tiles[TILE_INDEX_PEAK];
-    const ddPeak = p.tiles[TILE_INDEX_DRAWDOWN_PEAK];
-    const ddTrough = p.tiles[TILE_INDEX_DRAWDOWN_TROUGH];
-    // Cross-multiplied rather than compared as a ratio, so this stays in
-    // exact integer arithmetic. bigint is unbounded, so there is no overflow
-    // to reason about. ddPeak === 0n means no drawdown has been recorded yet
-    // (including a leading zero-tile sample, which cannot itself represent a
-    // decline), so unconditionally seed rather than comparing against it.
-    if (ddPeak === 0n || (peak - t) * ddPeak > (ddPeak - ddTrough) * peak) {
-      p.tiles[TILE_INDEX_DRAWDOWN_PEAK] = peak;
-      p.tiles[TILE_INDEX_DRAWDOWN_TROUGH] = t;
+    let p = this.data[clientID];
+    if (p === undefined) {
+      p = {};
+      this.data[clientID] = p;
     }
 
-    const tr = _bigint(troops);
-    if (p.peakTroops === undefined || tr > p.peakTroops) p.peakTroops = tr;
+    let cache = _sampleCache.get(p);
+    if (cache === undefined) {
+      p.tiles ??= [0n, 0n, 0n];
+      while (p.tiles.length <= TILE_INDEX_DRAWDOWN_TROUGH) p.tiles.push(0n);
+      p.alliances ??= [0n, 0n];
+      while (p.alliances.length <= ALLIANCE_INDEX_PEAK_CONCURRENT) {
+        p.alliances.push(0n);
+      }
+      cache = {
+        peak: Number(p.tiles[TILE_INDEX_PEAK]),
+        ddPeak: Number(p.tiles[TILE_INDEX_DRAWDOWN_PEAK]),
+        ddTrough: Number(p.tiles[TILE_INDEX_DRAWDOWN_TROUGH]),
+        peakTroops: p.peakTroops === undefined ? -1 : Number(p.peakTroops),
+        peakAlliance: Number(p.alliances[ALLIANCE_INDEX_PEAK_CONCURRENT]),
+      };
+      _sampleCache.set(p, cache);
+    }
 
-    this._maxAlliance(player, ALLIANCE_INDEX_PEAK_CONCURRENT, allianceCount);
+    if (
+      typeof tiles === "number" &&
+      typeof troops === "number" &&
+      Number.isInteger(tiles) &&
+      Number.isInteger(troops) &&
+      Number.isInteger(allianceCount) &&
+      tiles >= 0 &&
+      troops >= 0 &&
+      tiles < 90_000_000 &&
+      troops < 90_000_000
+    ) {
+      // Fast path: safe integer math with 0 heap allocations on non-peak ticks.
+      if (tiles > cache.peak) {
+        cache.peak = tiles;
+        const t = BigInt(tiles);
+        p.tiles![TILE_INDEX_PEAK] = t;
+        if (cache.ddPeak === 0) {
+          cache.ddPeak = tiles;
+          cache.ddTrough = tiles;
+          p.tiles![TILE_INDEX_DRAWDOWN_PEAK] = t;
+          p.tiles![TILE_INDEX_DRAWDOWN_TROUGH] = t;
+        }
+      } else if (cache.ddPeak === 0) {
+        cache.ddPeak = cache.peak;
+        cache.ddTrough = tiles;
+        p.tiles![TILE_INDEX_DRAWDOWN_PEAK] = p.tiles![TILE_INDEX_PEAK];
+        p.tiles![TILE_INDEX_DRAWDOWN_TROUGH] = BigInt(tiles);
+      } else if (tiles < cache.peak) {
+        const decline = (cache.peak - tiles) * cache.ddPeak;
+        const worstDecline = (cache.ddPeak - cache.ddTrough) * cache.peak;
+        if (decline > worstDecline) {
+          cache.ddPeak = cache.peak;
+          cache.ddTrough = tiles;
+          p.tiles![TILE_INDEX_DRAWDOWN_PEAK] = p.tiles![TILE_INDEX_PEAK];
+          p.tiles![TILE_INDEX_DRAWDOWN_TROUGH] = BigInt(tiles);
+        }
+      }
+
+      if (troops > cache.peakTroops) {
+        cache.peakTroops = troops;
+        p.peakTroops = BigInt(troops);
+      }
+
+      if (allianceCount > cache.peakAlliance) {
+        cache.peakAlliance = allianceCount;
+        p.alliances![ALLIANCE_INDEX_PEAK_CONCURRENT] = BigInt(allianceCount);
+      }
+    } else {
+      // Fallback path: BigInt math for unbounded/non-primitive values.
+      const t = _bigint(tiles);
+      p.tiles ??= [0n, 0n, 0n];
+      while (p.tiles.length <= TILE_INDEX_DRAWDOWN_TROUGH) p.tiles.push(0n);
+      if (t > p.tiles[TILE_INDEX_PEAK]) p.tiles[TILE_INDEX_PEAK] = t;
+      const peak = p.tiles[TILE_INDEX_PEAK];
+      const ddPeak = p.tiles[TILE_INDEX_DRAWDOWN_PEAK];
+      const ddTrough = p.tiles[TILE_INDEX_DRAWDOWN_TROUGH];
+      if (ddPeak === 0n || (peak - t) * ddPeak > (ddPeak - ddTrough) * peak) {
+        p.tiles[TILE_INDEX_DRAWDOWN_PEAK] = peak;
+        p.tiles[TILE_INDEX_DRAWDOWN_TROUGH] = t;
+      }
+
+      const tr = _bigint(troops);
+      if (p.peakTroops === undefined || tr > p.peakTroops) p.peakTroops = tr;
+
+      p.alliances ??= [0n];
+      while (p.alliances.length <= ALLIANCE_INDEX_PEAK_CONCURRENT) {
+        p.alliances.push(0n);
+      }
+      const v = _bigint(allianceCount);
+      if (v > p.alliances[ALLIANCE_INDEX_PEAK_CONCURRENT]) {
+        p.alliances[ALLIANCE_INDEX_PEAK_CONCURRENT] = v;
+      }
+
+      // Sync cache
+      cache.peak = Number(p.tiles[TILE_INDEX_PEAK]);
+      cache.ddPeak = Number(p.tiles[TILE_INDEX_DRAWDOWN_PEAK]);
+      cache.ddTrough = Number(p.tiles[TILE_INDEX_DRAWDOWN_TROUGH]);
+      cache.peakTroops = Number(p.peakTroops);
+      cache.peakAlliance = Number(p.alliances[ALLIANCE_INDEX_PEAK_CONCURRENT]);
+    }
   }
 
   recordKilledBy(victim: Player, killerClientID: ClientID | null): void {
@@ -495,13 +600,48 @@ export class StatsImpl implements Stats {
   lobbyFillTime(fillTimeMs: number): void {}
 }
 
+// PlayerStatsSchema as StatsImpl holds it. The stats code adds to these, so a
+// string or a number in place of a bigint would throw on a later tick.
+const statList = () => z.array(z.bigint()).min(1);
+const LivePlayerStats = z
+  .object({
+    attacks: statList().optional(),
+    betrayals: z.bigint().optional(),
+    killedAt: z.bigint().optional(),
+    killedBy: z.string().nullable().optional(),
+    deathPosition: z.number().int().nonnegative().optional(),
+    finalTiles: z.bigint().optional(),
+    kills: z
+      .array(z.object({ victim: z.string(), tick: z.bigint() }))
+      .optional(),
+    conquests: statList().optional(),
+    boats: z.partialRecord(BoatUnitSchema, statList()).optional(),
+    bombs: z.partialRecord(BombUnitSchema, statList()).optional(),
+    gold: statList().optional(),
+    units: z.partialRecord(OtherUnitSchema, statList()).optional(),
+    tiles: statList().optional(),
+    alliances: statList().optional(),
+    peakTroops: z.bigint().optional(),
+    donations: statList().optional(),
+    spawnTile: z.number().int().nonnegative().optional(),
+  })
+  .optional();
+
 export const StatsSnapshot = snapshotType({
   name: "Stats",
   version: 1,
   schema: z.object({
     // Stored as the live AllPlayersStats tree (bigints and all). Its shape is
     // versioned by StatsSchemas, which game records already keep readable.
-    data: z.record(z.string(), z.unknown()),
+    // Checked against that shape, as live stats (bigints, not the strings
+    // game records may hold), but kept as stored so key order survives.
+    data: z
+      .record(z.string(), z.unknown())
+      .refine(
+        (d) =>
+          Object.values(d).every((p) => LivePlayerStats.safeParse(p).success),
+        "malformed player stats",
+      ),
   }),
 });
 export type StatsState = z.infer<typeof StatsSnapshot.schema>;

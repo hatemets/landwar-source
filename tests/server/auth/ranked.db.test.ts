@@ -5,8 +5,8 @@ import type { GameRecord } from "@openfront/shared/WireSchemas";
 import { randomUUID } from "crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { googleUser } from "../../util/TestUsers";
 import { saveGameRecord } from "../../../src/server/GameStore";
+import { googleUser } from "../../util/TestUsers";
 import { sampleRecord } from "../GameStore.fixture";
 
 // Runs only when TEST_DATABASE_URL is set. Matchmade games rate their own

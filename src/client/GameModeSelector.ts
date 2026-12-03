@@ -212,7 +212,7 @@ export class GameModeSelector extends LitElement {
       this.updateDeferred = true;
       return;
     }
-    showInGameAlert(translateText("update_available.message")).then(() => {
+    void showInGameAlert(translateText("update_available.message")).then(() => {
       reloadForUpdate();
     });
   }
@@ -283,7 +283,19 @@ export class GameModeSelector extends LitElement {
     super.disconnectedCallback();
   }
 
-  private onJoinLobby = () => {
+  /** Main cancelled the join before it reached a lobby. */
+  public resetJoinState(): void {
+    this.inLobby = false;
+  }
+
+  /** Main refused the join (username gate): no lobby was entered. */
+  public releaseRefusedJoin(_gameID?: string): void {
+    this.inLobby = false;
+  }
+
+  private onJoinLobby = (e?: Event) => {
+    // A refused join is cancelled by Main and never reaches a lobby.
+    if (e?.defaultPrevented) return;
     this.inLobby = true;
   };
 
@@ -382,7 +394,7 @@ export class GameModeSelector extends LitElement {
   private openLobbyFeed(refreshList = false) {
     this.feedWanted = true;
     this.feedGaveUp = false;
-    this.lobbySocket.start({ refreshList });
+    void this.lobbySocket.start({ refreshList });
   }
 
   /**
@@ -594,44 +606,54 @@ export class GameModeSelector extends LitElement {
             false,
             "images/menu/LeaderboardIcon.png",
           )}
-          ${this.backendOutage
-            ? html`<p class="menu-action-note" role="status">
-                ${translateText("landwar_ui.multiplayer_unavailable")}
-              </p>`
-            : nothing}
+          <button type="button" class="menu-invite" @click=${this.openFriends}>
+            <span>${translateText("landwar_ui.play_with_friends")}</span>
+            <span class="menu-invite__hint">
+              ${translateText("landwar_ui.play_with_friends_hint")}
+            </span>
+          </button>
+          ${
+            this.backendOutage
+              ? html`<p class="menu-action-note" role="status">
+                  ${translateText("landwar_ui.multiplayer_unavailable")}
+                </p>`
+              : nothing
+          }
         </div>
 
         <div class="menu-lobbies">
           ${this.renderUpcomingHeading()} ${this.renderNextPrimeTime()}
-          ${featuredLobbies.length > 0
-            ? html`<div class="menu-lobby-list">
-                ${featuredLobbies.map((lobby) => {
-                  const config = lobby.gameConfig;
-                  const mode = config ? getGameModeLabel(config) : "";
-                  let subtitle =
-                    config?.nations === "disabled"
-                      ? mode
-                      : `${mode} · ${translateText("player_type.nation")}`;
-                  if (lobby.publicGameType === "primetime") {
-                    subtitle = `${translateText("public_lobby.prime_time")} · ${subtitle}`;
-                  }
-                  return html`<div class="min-w-0">
-                    ${this.renderLobbyCard(lobby, subtitle, heroHeight)}
-                  </div>`;
-                })}
-              </div>`
-            : this.lobbies === null
-              ? this.offlineForLobbies()
-                ? this.renderLobbiesUnavailable(heroHeight)
-                : // The globe, centred over this slot, is the loading indicator.
-                  html`<div
-                    class=${heroHeight}
-                    role="status"
-                    aria-label=${translateText("common.loading")}
-                  ></div>`
-              : showNoLobbies
-                ? this.renderNoOpenLobbies(heroHeight)
-                : nothing}
+          ${
+            featuredLobbies.length > 0
+              ? html`<div class="menu-lobby-list">
+                  ${featuredLobbies.map((lobby) => {
+                    const config = lobby.gameConfig;
+                    const mode = config ? getGameModeLabel(config) : "";
+                    let subtitle =
+                      config?.nations === "disabled"
+                        ? mode
+                        : `${mode} · ${translateText("player_type.nation")}`;
+                    if (lobby.publicGameType === "primetime") {
+                      subtitle = `${translateText("public_lobby.prime_time")} · ${subtitle}`;
+                    }
+                    return html`<div class="min-w-0">
+                      ${this.renderLobbyCard(lobby, subtitle, heroHeight)}
+                    </div>`;
+                  })}
+                </div>`
+              : this.lobbies === null
+                ? this.offlineForLobbies()
+                  ? this.renderLobbiesUnavailable(heroHeight)
+                  : // The globe, centred over this slot, is the loading indicator.
+                    html`<div
+                      class=${heroHeight}
+                      role="status"
+                      aria-label=${translateText("common.loading")}
+                    ></div>`
+                : showNoLobbies
+                  ? this.renderNoOpenLobbies(heroHeight)
+                  : nothing
+          }
         </div>
 
         <conquest-globe
@@ -640,8 +662,10 @@ export class GameModeSelector extends LitElement {
           interactive
           .pins=${this.regionPins()}
           @globe-region-select=${this.onRegionSelect}
-          ?orbiting=${(this.lobbies === null && !this.offlineForLobbies()) ||
-          this.retryPending}
+          ?orbiting=${
+            (this.lobbies === null && !this.offlineForLobbies()) ||
+            this.retryPending
+          }
         ></conquest-globe>
       </div>
     `;
@@ -697,14 +721,18 @@ export class GameModeSelector extends LitElement {
     );
   };
 
-  private openHostLobby = () => {
+  private openHostLobby = () => this.createPrivateLobby("create");
+
+  private openFriends = () => this.createPrivateLobby("friends_home");
+
+  private createPrivateLobby(mode: string) {
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
-    track("play_clicked", { mode: "create" });
+    track("play_clicked", { mode });
     whenModalLoaded("host-lobby-modal", () =>
       (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open(),
     );
-  };
+  }
 
   private openJoinLobby = () => {
     if (this.blockedFromApiAction()) return;
@@ -742,37 +770,38 @@ export class GameModeSelector extends LitElement {
           >
             ${translateText("public_lobby.upcoming")}
           </h2>
-          ${this.regionFilter !== null
-            ? html`<button
-                class="flex shrink-0 items-center gap-1 rounded-full border border-[#f2862e]/60 bg-[#f2862e]/15 py-0.5 pl-2.5 pr-1.5 text-sm font-medium text-white transition-colors hover:bg-[#f2862e]/25"
-                aria-label=${translateText("landwar_ui.clear_region_filter")}
-                title=${translateText("landwar_ui.clear_region_filter")}
-                @click=${() => (this.regionFilter = null)}
-              >
-                ${translateText(`map_categories.${this.regionFilter}`)}
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  class="size-4"
-                  aria-hidden="true"
+          ${
+            this.regionFilter !== null
+              ? html`<button
+                  class="flex shrink-0 items-center gap-1 rounded-full border border-[#f2862e]/60 bg-[#f2862e]/15 py-0.5 pl-2.5 pr-1.5 text-sm font-medium text-white transition-colors hover:bg-[#f2862e]/25"
+                  aria-label=${translateText("landwar_ui.clear_region_filter")}
+                  title=${translateText("landwar_ui.clear_region_filter")}
+                  @click=${() => (this.regionFilter = null)}
                 >
-                  <path
-                    d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"
-                  />
-                </svg>
-              </button>`
-            : nothing}
+                  ${translateText(`map_categories.${this.regionFilter}`)}
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    class="size-4"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"
+                    />
+                  </svg>
+                </button>`
+              : nothing
+          }
         </div>
         <button
           @click=${this.openDetailedView}
           ?disabled=${!this.inputValid}
           aria-label=${seeAllLabel}
           title=${seeAllLabel}
-          class="flex shrink-0 items-center gap-1 rounded-md py-1.5 pl-2.5 pr-1.5 text-sm font-medium text-[var(--field-muted)] transition-colors hover:bg-white/[0.06] hover:text-white ${this
-            .inputValid
-            ? ""
-            : DISABLED}"
+          class="flex shrink-0 items-center gap-1 rounded-md py-1.5 pl-2.5 pr-1.5 text-sm font-medium text-[var(--field-muted)] transition-colors hover:bg-white/[0.06] hover:text-white ${
+            this.inputValid ? "" : DISABLED
+          }"
         >
           ${seeAllLabel}
           <svg
@@ -842,28 +871,34 @@ export class GameModeSelector extends LitElement {
         @click=${onClick}
         ?disabled=${!this.inputValid}
         aria-disabled=${blocked}
-        class="menu-action relative ${bgClass} ${!this.inputValid
-          ? DISABLED
-          : blocked
-            ? "opacity-50 cursor-not-allowed"
-            : ""}"
+        class="menu-action relative ${bgClass} ${
+          !this.inputValid
+            ? DISABLED
+            : blocked
+              ? "opacity-50 cursor-not-allowed"
+              : ""
+        }"
       >
-        ${icon
-          ? html`<img
-              class="menu-action__icon"
-              src=${assetUrl(icon)}
-              alt=""
-              aria-hidden="true"
-              draggable="false"
-            />`
-          : nothing}
+        ${
+          icon
+            ? html`<img
+                class="menu-action__icon"
+                src=${assetUrl(icon)}
+                alt=""
+                aria-hidden="true"
+                draggable="false"
+              />`
+            : nothing
+        }
         ${title}
-        ${badge
-          ? html`<span
-              class="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-sm font-bold"
-              >${badge}</span
-            >`
-          : nothing}
+        ${
+          badge
+            ? html`<span
+                class="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-sm font-bold"
+                >${badge}</span
+              >`
+            : nothing
+        }
         ${adornment}
       </button>
     `;
@@ -918,6 +953,7 @@ export class GameModeSelector extends LitElement {
         } as JoinLobbyEvent,
         bubbles: true,
         composed: true,
+        cancelable: true,
       }),
     );
   }

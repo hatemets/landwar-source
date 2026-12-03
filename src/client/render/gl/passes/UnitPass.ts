@@ -348,6 +348,7 @@ export class UnitPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    // Start async atlas build
     this.loadAtlas();
 
     // --- Shared quad buffer ---
@@ -451,7 +452,9 @@ export class UnitPass {
     this.smoothSegs.length = 0;
 
     for (const unit of units.values()) {
-      if (!unit.isActive || unit.waitTicks > 0) continue;
+      if (!unit.isActive || unit.waitTicks > 0 || unit.salvoHidden) continue;
+      // SAM missiles are not drawn: a salvo's count card shows interceptions.
+      if (unit.unitType === UT_SAM_MISSILE) continue;
 
       let atlasIdx = this.typeToAtlasCol.get(unit.unitType);
 

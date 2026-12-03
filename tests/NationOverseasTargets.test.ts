@@ -8,10 +8,10 @@ import {
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
 import { NationAllianceBehavior } from "@openfront/engine/execution/nation/NationAllianceBehavior";
+import { NationAttackBehavior } from "@openfront/engine/execution/nation/NationAttackBehavior";
 import { NationEmojiBehavior } from "@openfront/engine/execution/nation/NationEmojiBehavior";
 import { NationWarshipBehavior } from "@openfront/engine/execution/nation/NationWarshipBehavior";
 import { TransportShipExecution } from "@openfront/engine/execution/TransportShipExecution";
-import { AiAttackBehavior } from "@openfront/engine/execution/utils/AiAttackBehavior";
 import { Player } from "@openfront/engine/game/Game";
 import { createGame, L, W } from "./core/pathfinding/_fixtures";
 
@@ -30,7 +30,8 @@ function setupSea(
   const player = (name: string): Player => {
     const id = `${name}_id`;
     if (!game.hasPlayer(id)) {
-      game.addPlayer(new PlayerInfo(name, PlayerType.Nation, null, id));
+      const type = name.startsWith("bot") ? PlayerType.Bot : PlayerType.Nation;
+      game.addPlayer(new PlayerInfo(name, type, null, id));
     }
     return game.player(id);
   };
@@ -57,10 +58,14 @@ function setupSea(
   }
 
   const nation = player("nation");
+  // A city lifts the nation's max troops above its army
+  const city = nation.buildUnit(UnitType.City, game.ref(0, 0), {});
+  for (let i = 0; i < 4; i++) city.increaseLevel();
   nation.setTroops(1_000_000);
+  expect(game.config().maxTroops(nation)).toBeGreaterThan(1_000_000);
   const random = new PseudoRandom(42);
   const emoji = new NationEmojiBehavior(random, game, nation);
-  const behavior = new AiAttackBehavior(
+  const behavior = new NationAttackBehavior(
     random,
     game,
     nation,
@@ -112,6 +117,41 @@ describe("Nation targets across the water", () => {
     },
   );
 
+  // `nation` and `neighbor` share the north coast, `islander` holds a small island to the south.
+  // The neighbor is the weaker, juicier target unless the islander's gold makes it worth the trip.
+  const islandSea = (difficulty: Difficulty) => {
+    const sea = setupSea(difficulty, 40, 24, (x, y) => {
+      if (y <= 7) return x < 20 ? "nation" : "neighbor";
+      return y >= 16 && x < 8 ? "islander" : null;
+    });
+    sea.player("neighbor").setTroops(sea.player("nation").troops() * 0.5);
+    sea.halfStrength(sea.player("islander"));
+    return sea;
+  };
+
+  it.each([
+    [Difficulty.Hard, 12_000_000n, true],
+    [Difficulty.Hard, 8_000_000n, false],
+    [Difficulty.Impossible, 8_000_000n, true],
+    [Difficulty.Impossible, 3_000_000n, false],
+  ])(
+    "%s with a weaker land neighbor boats a small enemy holding %d gold: %s",
+    (difficulty, gold, boats) => {
+      const { player, behavior, boatTargets } = islandSea(difficulty);
+      player("islander").addGold(gold);
+      behavior.maybeAttack();
+      expect(boatTargets().includes(player("islander"))).toBe(boats);
+    },
+  );
+
+  it("doesn't boat a small enemy holding less gold than us", () => {
+    const { player, behavior, boatTargets } = islandSea(Difficulty.Impossible);
+    player("islander").addGold(8_000_000n);
+    player("nation").addGold(20_000_000n);
+    behavior.maybeAttack();
+    expect(boatTargets()).not.toContain(player("islander"));
+  });
+
   // Six small enemies straight across the strait, `rich` further along the same coast
   it.each([Difficulty.Hard, Difficulty.Impossible])(
     "%s weighs a juicy enemy beyond six smaller, nearer ones",
@@ -130,6 +170,54 @@ describe("Nation targets across the water", () => {
       juicy(player("rich"), [60, 20]);
       behavior.maybeAttack();
       expect(boatTargets()).toContain(player("rich"));
+    },
+  );
+
+  // `rival` straight across the strait, a bot further along the same coast
+  it.each([Difficulty.Medium, Difficulty.Hard, Difficulty.Impossible])(
+    "%s without a land front boats a bot across the water before other players",
+    (difficulty) => {
+      const { player, behavior, halfStrength, boatTargets } = setupSea(
+        difficulty,
+        100,
+        24,
+        (x, y) => {
+          if (y <= 7) return x < 20 ? "nation" : null;
+          if (y < 16) return null;
+          if (x < 20) return "rival";
+          return x >= 40 && x < 60 ? "bot" : null;
+        },
+      );
+      halfStrength(player("rival"));
+      halfStrength(player("bot"));
+      behavior.maybeAttack();
+      expect(boatTargets()).toContain(player("bot"));
+      expect(boatTargets()).not.toContain(player("rival"));
+    },
+  );
+
+  // Along the far coast: a bot too strong to take, `rival`, then a weaker bot
+  it.each([Difficulty.Medium, Difficulty.Hard, Difficulty.Impossible])(
+    "%s boats a weaker bot further away when the nearest is too strong to take",
+    (difficulty) => {
+      const { player, behavior, halfStrength, boatTargets } = setupSea(
+        difficulty,
+        100,
+        24,
+        (x, y) => {
+          if (y <= 7) return x < 20 ? "nation" : null;
+          if (y < 16) return null;
+          if (x < 20) return "botStrong";
+          if (x >= 24 && x < 36) return "rival";
+          return x >= 40 && x < 60 ? "botWeak" : null;
+        },
+      );
+      player("botStrong").setTroops(player("nation").troops());
+      halfStrength(player("rival"));
+      halfStrength(player("botWeak"));
+      behavior.maybeAttack();
+      expect(boatTargets()).toContain(player("botWeak"));
+      expect(boatTargets()).not.toContain(player("rival"));
     },
   );
 

@@ -3,6 +3,7 @@ import {
   AllPlayers,
   BuildableAttacks,
   bulkCost,
+  isStackableNukeType,
   maxBulkAmount,
   NUKE_BULK_STEPS,
   PlayerActions,
@@ -16,6 +17,7 @@ import { Config } from "@openfront/engine-lib/configuration/Config";
 import { renderNumber } from "@openfront/engine-lib/Format";
 import { findClosestBy } from "@openfront/engine-lib/Util";
 import { assetUrl } from "@openfront/shared/AssetUrls";
+import { breakSamsSizing } from "../../controllers/SalvoPlanner";
 import { UIState } from "../../UIState";
 import { translateText } from "../../Utils";
 import { GameView, PlayerView } from "../../view";
@@ -378,7 +380,7 @@ const infoEmojiElement: MenuElement = {
   },
 };
 
-export const infoMenuElement: MenuElement = {
+const infoMenuElement: MenuElement = {
   id: Slot.Info,
   name: "info",
   disabled: (params: MenuElementParams) =>
@@ -389,6 +391,63 @@ export const infoMenuElement: MenuElement = {
     params.playerPanel.show(params.playerActions, params.tile);
   },
 };
+
+/**
+ * The nuke sub-menu's Break SAMs slot: one send sized to exhaust every SAM
+ * missile between the player's silos and the target, plus one that lands.
+ */
+function breakSamsSlot(
+  params: MenuElementParams,
+  type: PlayerBuildableUnitType,
+  maxAmount: number,
+): MenuElement {
+  const directionUp = params.uiState?.rocketDirectionUp ?? true;
+  const sizing = breakSamsSizing(
+    params.game,
+    type,
+    params.tile,
+    directionUp,
+    1,
+    maxAmount,
+  );
+  const amount = sizing?.amount ?? 0;
+  const sams = sizing?.interceptions ?? 0;
+  const canBreak = sizing !== null && sizing.canBreak && amount > 0;
+  return {
+    id: `upgrade_${type}_break_sams`,
+    name: translateText("radial_menu.break_sams"),
+    text: translateText("build_menu.break_sams_badge", {
+      amount: amount.toString(),
+      sams: sams.toString(),
+    }),
+    fontSize: "14px",
+    color: canBreak ? COLORS.attack : COLORS.disabled,
+    icon: "",
+    tooltipItems: [
+      { text: translateText("radial_menu.break_sams"), className: "title" },
+      {
+        text: canBreak
+          ? translateText("radial_menu.break_sams_desc", {
+              amount: amount.toString(),
+              sams: sams.toString(),
+              land: (amount - sams).toString(),
+            })
+          : translateText("radial_menu.break_sams_unavailable", {
+              sams: sams.toString(),
+            }),
+        className: "description",
+      },
+    ],
+    disabled: () => !canBreak,
+    action: (p: MenuElementParams) => {
+      if (!canBreak) return;
+      p.eventBus.emit(
+        new BuildUnitIntentEvent(type, p.tile, directionUp, amount),
+      );
+      p.closeMenu();
+    },
+  };
+}
 
 function getAllEnabledUnits(
   myPlayer: boolean,
@@ -469,13 +528,14 @@ function createMenuElements(
             return [];
           }
           const isStackableNuke =
-            item.unitType === UnitType.AtomBomb &&
+            isStackableNukeType(item.unitType) &&
             buildableUnit.canBuild !== false;
           const isStackableWarship =
             item.unitType === UnitType.Warship &&
             buildableUnit.canBuild !== false;
           const isStackableBuild = isStackableNuke || isStackableWarship;
           if (
+            (params.uiState?.preventStacking && !isStackableBuild) ||
             (buildableUnit.canUpgrade === false && !isStackableBuild) ||
             !params.buildMenu.canBuildOrUpgrade(item)
           ) {
@@ -501,7 +561,7 @@ function createMenuElements(
             ? NUKE_BULK_STEPS
             : STRUCTURE_BULK_STEPS;
           const slots = [1, ...steps, maxAmount];
-          return slots.map((amount, i) => {
+          const amountSlots: MenuElement[] = slots.map((amount, i) => {
             const isMaxSlot = i === slots.length - 1;
             const executable = amount <= maxAmount;
             const cost = bulkCost(buildableUnit, amount);
@@ -539,6 +599,7 @@ function createMenuElements(
               disabled: (p: MenuElementParams) =>
                 !executable || (p.game.myPlayer()?.gold() ?? 0n) < cost,
               action: (p: MenuElementParams) => {
+                if (p.uiState?.preventStacking && !isStackableBuild) return;
                 if (isStackableBuild) {
                   p.eventBus.emit(
                     new BuildUnitIntentEvent(
@@ -563,6 +624,11 @@ function createMenuElements(
               },
             };
           });
+          if (!isStackableNuke) return amountSlots;
+          return [
+            ...amountSlots,
+            breakSamsSlot(params, buildableUnit.type, maxAmount),
+          ];
         },
         action: (params: MenuElementParams) => {
           const buildableUnit = params.playerActions.buildableUnits.find(
@@ -572,7 +638,10 @@ function createMenuElements(
             return;
           }
           if (params.buildMenu.canBuildOrUpgrade(item)) {
-            if (buildableUnit.canUpgrade !== false) {
+            if (
+              buildableUnit.canUpgrade !== false &&
+              !params.uiState?.preventStacking
+            ) {
               params.eventBus.emit(
                 new SendUpgradeStructureIntentEvent(
                   buildableUnit.canUpgrade,
@@ -631,7 +700,7 @@ const donateGoldRadialElement: MenuElement = {
   },
 };
 
-export const deleteUnitElement: MenuElement = {
+const deleteUnitElement: MenuElement = {
   id: Slot.Delete,
   name: "delete",
   cooldown: (params: MenuElementParams) => params.myPlayer.deleteUnitCooldown(),
@@ -718,7 +787,7 @@ export const buildMenuElement: MenuElement = {
   },
 };
 
-export const boatMenuElement: MenuElement = {
+const boatMenuElement: MenuElement = {
   id: Slot.Boat,
   name: "boat",
   disabled: (params: MenuElementParams) =>

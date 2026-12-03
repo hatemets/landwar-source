@@ -126,6 +126,11 @@ export interface UnitState {
   samUpgradeStartRange: number | null;
   samUpgradeTargetLevel: number | null;
   samUpgradeDuration: number | null;
+  /**
+   * Set by NukeSalvoTracker: a nuke that flies inside a salvo and is drawn
+   * by its leader. Passes that walk units skip it.
+   */
+  salvoHidden?: boolean;
 }
 
 /** Minimal dead-unit data needed by the FX pass. */
@@ -236,20 +241,30 @@ export interface GhostPreviewData {
   canUpgrade: boolean; // Upgrading existing structure?
   cost: number; // Gold cost
   multiplier?: number; // Upgrade multiplier (e.g., 5 for x5)
+  /** Break SAMs on: the SAM missiles this send is sized to absorb. */
+  breakSams?: number;
   /** Whether to render the cost label under the ghost (user setting). */
   showCost: boolean;
   /** True if the player has enough gold to afford this build (drives label color). */
   canAfford: boolean;
-  ghostRailPaths: TileRef[][]; // TileRef paths (City/Port only)
+  ghostRailPaths: TileRef[][]; // TileRef paths for City/Port/Factory previews
   overlappingRailroads: TileRef[]; // TileRefs containing rails in snap zone
   ownerID: number; // Player's smallID (for color)
   /** Tile position of existing structure being upgraded (null if fresh build). */
   upgradeTargetTile: number | null;
   /** Range radius in tiles for the placement circle (0 = no circle). */
   rangeRadius: number;
-  /** True if placing here would carry a penalty (e.g. nuking an ally → traitor). */
-  rangeWarning: boolean;
+  /** What nuking here would do to your alliances (colors the range circle). */
+  rangeWarning: RangeWarning;
 }
+
+/**
+ * Range circle warning for a nuke preview: "breaksAlliance" (yellow)
+ * breaks an alliance with a traitor or disconnected ally, which carries no
+ * traitor mark; "traitor" (flashing red) betrays an ally and marks you a
+ * traitor.
+ */
+export type RangeWarning = "none" | "breaksAlliance" | "traitor";
 
 /** Nuke trajectory preview data — Bezier control points + color thresholds. */
 export interface NukeTrajectoryData {

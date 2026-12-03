@@ -187,9 +187,9 @@ export class GameConfigSettings extends LitElement {
         ([key], index) =>
           html`<button
             type="button"
-            class="setup-segmented__option ${selected === index
-              ? "is-selected"
-              : ""}"
+            class="setup-segmented__option ${
+              selected === index ? "is-selected" : ""
+            }"
             aria-pressed=${selected === index}
             ?disabled=${setting.disabled}
             @click=${() => choose(index)}
@@ -222,34 +222,38 @@ export class GameConfigSettings extends LitElement {
             >`,
         )}
       </div>
-      ${settings.gameMode.selected === GameMode.Team
-        ? html`<label class="setup-number-row"
-            ><span>${translateText("host_modal.team_count")}</span
-            ><select
-              aria-label=${translateText("host_modal.team_count")}
-              @change=${(e: Event) => {
-                const value = (e.target as HTMLSelectElement).value;
-                this.emit("team-count-selected", {
-                  count: TEAM_COUNT_OPTIONS.find((o) => String(o) === value)!,
-                });
-              }}
-            >
-              ${TEAM_COUNT_OPTIONS.map(
-                (o) =>
-                  html`<option
-                    value=${String(o)}
-                    ?selected=${settings.teamCount.selected === o}
-                  >
-                    ${typeof o === "string"
-                      ? o === HumansVsNations
-                        ? translateText("public_lobby.teams_hvn")
-                        : translateText(`host_modal.teams_${o}`)
-                      : translateText("public_lobby.teams", { num: o })}
-                  </option>`,
-              )}
-            </select></label
-          >`
-        : nothing}`;
+      ${
+        settings.gameMode.selected === GameMode.Team
+          ? html`<label class="setup-number-row"
+              ><span>${translateText("host_modal.team_count")}</span
+              ><select
+                aria-label=${translateText("host_modal.team_count")}
+                @change=${(e: Event) => {
+                  const value = (e.target as HTMLSelectElement).value;
+                  this.emit("team-count-selected", {
+                    count: TEAM_COUNT_OPTIONS.find((o) => String(o) === value)!,
+                  });
+                }}
+              >
+                ${TEAM_COUNT_OPTIONS.map(
+                  (o) =>
+                    html`<option
+                      value=${String(o)}
+                      ?selected=${settings.teamCount.selected === o}
+                    >
+                      ${
+                        typeof o === "string"
+                          ? o === HumansVsNations
+                            ? translateText("public_lobby.teams_hvn")
+                            : translateText(`host_modal.teams_${o}`)
+                          : translateText("public_lobby.teams", { num: o })
+                      }
+                    </option>`,
+                )}
+              </select></label
+            >`
+          : nothing
+      }`;
   }
   private renderOption(
     option: ToggleOptionConfig,
@@ -263,27 +267,29 @@ export class GameConfigSettings extends LitElement {
           { labelKey: option.labelKey, checked: !option.checked },
         ),
       )}
-      ${option.doomsdayClockSpeed !== undefined && option.checked
-        ? html`<select
-            class="setup-clock-speed"
-            aria-label=${translateText(option.labelKey)}
-            @change=${(e: Event) =>
-              this.emit("doomsday-clock-speed-selected", {
-                speed: (e.target as HTMLSelectElement)
-                  .value as DoomsdayClockSpeed,
-              })}
-          >
-            ${DOOMSDAY_CLOCK_SPEEDS.map(
-              (speed) =>
-                html`<option
-                  value=${speed}
-                  ?selected=${option.doomsdayClockSpeed === speed}
-                >
-                  ${translateText(`doomsday_clock_speed.${speed}`)}
-                </option>`,
-            )}
-          </select>`
-        : nothing}
+      ${
+        option.doomsdayClockSpeed !== undefined && option.checked
+          ? html`<select
+              class="setup-clock-speed"
+              aria-label=${translateText(option.labelKey)}
+              @change=${(e: Event) =>
+                this.emit("doomsday-clock-speed-selected", {
+                  speed: (e.target as HTMLSelectElement)
+                    .value as DoomsdayClockSpeed,
+                })}
+            >
+              ${DOOMSDAY_CLOCK_SPEEDS.map(
+                (speed) =>
+                  html`<option
+                    value=${speed}
+                    ?selected=${option.doomsdayClockSpeed === speed}
+                  >
+                    ${translateText(`doomsday_clock_speed.${speed}`)}
+                  </option>`,
+              )}
+            </select>`
+          : nothing
+      }
     </div>`;
   }
   render() {
@@ -319,20 +325,22 @@ export class GameConfigSettings extends LitElement {
               @value-changed=${(e: CustomEvent) =>
                 this.emit("bots-changed", e.detail)}
             ></fluent-slider
-            >${settings.options.nations && !settings.options.nations.hidden
-              ? html`<fluent-slider
-                  min="0"
-                  max="400"
-                  step="1"
-                  .value=${settings.options.nations.value}
-                  .defaultValue=${settings.options.nations.defaultValue}
-                  defaultLabelKey="common.map_default"
-                  labelKey=${settings.options.nations.labelKey}
-                  disabledKey=${settings.options.nations.disabledKey}
-                  @value-changed=${(e: CustomEvent) =>
-                    this.emit("nations-changed", e.detail)}
-                ></fluent-slider>`
-              : nothing}
+            >${
+              settings.options.nations && !settings.options.nations.hidden
+                ? html`<fluent-slider
+                    min="0"
+                    max="400"
+                    step="1"
+                    .value=${settings.options.nations.value}
+                    .defaultValue=${settings.options.nations.defaultValue}
+                    defaultLabelKey="common.map_default"
+                    labelKey=${settings.options.nations.labelKey}
+                    disabledKey=${settings.options.nations.disabledKey}
+                    @value-changed=${(e: CustomEvent) =>
+                      this.emit("nations-changed", e.detail)}
+                  ></fluent-slider>`
+                : nothing
+            }
           </div>
           <div class="setup-switch-list">
             ${settings.options.toggles.map((o) => this.renderOption(o))}
@@ -348,28 +356,32 @@ export class GameConfigSettings extends LitElement {
             <div class="setup-number-list">${settings.options.inputCards}</div>
           </details>`,
       )}
-      ${settings.hostCheats?.visible
-        ? section(
-            settings.hostCheats.titleKey,
-            html`<div class="setup-switch-list">
-                ${settings.hostCheats.toggles.map((o) =>
-                  this.renderOption(o, true),
-                )}
-              </div>
-              <div class="setup-number-list">
-                ${settings.hostCheats.inputCards}
-              </div>`,
-          )
-        : nothing}
+      ${
+        settings.hostCheats?.visible
+          ? section(
+              settings.hostCheats.titleKey,
+              html`<div class="setup-switch-list">
+                  ${settings.hostCheats.toggles.map((o) =>
+                    this.renderOption(o, true),
+                  )}
+                </div>
+                <div class="setup-number-list">
+                  ${settings.hostCheats.inputCards}
+                </div>`,
+            )
+          : nothing
+      }
       <details class="setup-disclosure">
         <summary>
           <span>${translateText(settings.unitTypes.titleKey)}</span
           ><span class="setup-disclosure__detail"
-            >${settings.unitTypes.disabledUnits.length
-              ? translateText("landwar_ui.units_disabled", {
-                  count: settings.unitTypes.disabledUnits.length,
-                })
-              : translateText("landwar_ui.all_units_available")}</span
+            >${
+              settings.unitTypes.disabledUnits.length
+                ? translateText("landwar_ui.units_disabled", {
+                    count: settings.unitTypes.disabledUnits.length,
+                  })
+                : translateText("landwar_ui.all_units_available")
+            }</span
           >${menuIcon("chevron-down")}
         </summary>
         <div class="setup-switch-list">

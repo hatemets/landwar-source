@@ -209,7 +209,8 @@ describe("MasterLobbyService counts down every queued lobby", () => {
       .map(([msg]) => msg)
       .filter((msg) => msg.publicGameType === "ffa")
       .map((msg) => msg.startsAt);
-    expect(ffaStarts).toEqual([1_000_000 + rate, 1_000_000 + 2 * rate]);
+    // The queue holds one lobby, so the second pass adds none.
+    expect(ffaStarts).toEqual([1_000_000 + rate]);
   });
 });
 

@@ -121,7 +121,7 @@ export function diffSnapshots(a: Uint8Array, b: Uint8Array): string[] {
   return diffs;
 }
 
-export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -130,7 +130,7 @@ export function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 // Fields that are caches rebuilt on demand, per-tick output buffers, or
 // render-side bookkeeping. A restored game starts with them empty; anything
 // else that differs is a snapshot bug.
-export const DERIVED_FIELDS = new Set<string>([
+const DERIVED_FIELDS = new Set<string>([
   // GameImpl
   "updates",
   "tileUpdatePairs",
@@ -141,12 +141,21 @@ export const DERIVED_FIELDS = new Set<string>([
   "unitCountMemo",
   "unitsByTypeMemo",
   "borderNbuf",
+  "_structureVersion", // keys the rail preview memo; a restore just bumps it
+  // RailNetworkImpl: the rail preview memo and the version that keys it
+  "networkVersion",
+  "ghostPathsCache",
   // PlayerImpl
   "lastSentUpdate",
   "myUnitsMemo",
   "myUnitCountMemo",
   "myUnitsOwnedMemo",
   "nearbyMemo",
+  // GameMapImpl BFS scratch buffers
+  "bfsVisited",
+  "bfsQueue",
+  "bfsGen",
+  "inBfs",
   // SharedWaterCache
   "playerWater",
   // Config / EngineConfig
@@ -160,12 +169,14 @@ export const DERIVED_FIELDS = new Set<string>([
   // executions: attacks, ships and trains
   "nbuf2", // AttackExecution scratch neighbor buffer (nbuf is above)
   // executions: nations and tribes
-  // NationStructureBehavior: both reset at the start of doHandleStructures
+  // NationStructurePlacement: both reset at the start of doHandleStructures
   // and only read inside it. (AiAttackBehavior.nbuf is covered above.)
   "_sharedWaterComponents",
   "reachableStationsCache",
   // NationStructureBehavior: only read in the tick it was computed in
   "mirvWorthSavingMemo",
+  // AiAttackBehavior: only read in the tick it was written in
+  "sentThisTick",
 ]);
 
 // Search engines whose fields are per-query scratch (stamps, scores, open

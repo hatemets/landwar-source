@@ -1,5 +1,6 @@
 import {
   maps as allMaps,
+  listedMaps,
   Difficulty,
   Duos,
   GameMapSize,
@@ -19,12 +20,13 @@ import {
   DEFAULT_GOLD_MULTIPLIER,
   SAM_CONSTRUCTION_TICKS,
 } from "@openfront/engine-lib/configuration/Config";
+import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
 import { ScheduledPublicGameType } from "@openfront/shared/WireSchemas";
 import { logger } from "./Logger";
 import { getMapLandTiles } from "./MapLandTiles";
-import { calculateMapPlayerCounts } from "./MapPlayerCounts";
-import { MapWeightOverrides } from "./MapWeights";
+import { MapWeights } from "./MapWeights";
 
 const log = logger.child({});
 
@@ -235,8 +237,8 @@ const MISSILE_UNITS: readonly UnitType[] = [
 ];
 
 // Special games roll ffa/team per-game (see getSpecialConfig), so their
-// playlist is split in two rather than sharing one "special" queue -
-// each half can then fall back to the matching ffaFrequency/teamFrequency.
+// playlist is split in two rather than sharing one "special" queue. Both
+// halves are weighted by the map's specialWeight.
 type PlaylistKey =
   | "ffa"
   | "team"
@@ -245,6 +247,19 @@ type PlaylistKey =
   | "goldRush"
   | "primeTime"
   | "open";
+
+// The rotation weight of a map or queue the API serves no weight for, and of
+// every map until the first fetch lands (or with no API, in dev).
+export const DEFAULT_MAP_WEIGHT = 5;
+
+const WEIGHT_KEYS = {
+  ffa: "ffaWeight",
+  team: "teamWeight",
+  special: "specialWeight",
+} as const satisfies Record<
+  Exclude<ScheduledPublicGameType, "goldrush">,
+  string
+>;
 
 export class MapPlaylist {
   // Real-world map rounds per queue (see nextRealWorldMap).
@@ -272,17 +287,16 @@ export class MapPlaylist {
   private nukeWarsSlots = { ffa: 0, open: 0 };
   private nukeWarsScheduled = 0;
 
-  // Rotation weight overrides from the API (see MapWeights.ts), spread over
-  // each map's info.json frequencies when a playlist is built.
-  private weightOverrides: MapWeightOverrides = {};
+  // Rotation weights from the API (see MapWeights.ts).
+  private weights: MapWeights = {};
 
   // Queued playlists were built from the old weights, so drop them: a map
   // pulled to 0 must stop appearing now, not after a full rotation.
-  public setWeightOverrides(overrides: MapWeightOverrides) {
-    if (JSON.stringify(overrides) === JSON.stringify(this.weightOverrides)) {
+  public setWeights(weights: MapWeights) {
+    if (JSON.stringify(weights) === JSON.stringify(this.weights)) {
       return;
     }
-    this.weightOverrides = overrides;
+    this.weights = weights;
     for (const key of Object.keys(this.playlists) as PlaylistKey[]) {
       this.playlists[key] = [];
     }
@@ -376,9 +390,10 @@ export class MapPlaylist {
       // of their own (NameVisibility), so friends cannot find each other to
       // team. Real names stay in the record and show in the replay.
       anonymizeNames: mode === GameMode.FFA ? true : undefined,
-      // Overtime (the win threshold sinking after 30 minutes) is the default
+      // Overtime (the win threshold sinking after 25 minutes) is the default
       // for every public FFA game, so it carries no lobby modifier badge.
-      overtime: mode === GameMode.FFA ? { enabled: true } : undefined,
+      overtime:
+        mode === GameMode.FFA ? { enabled: true, startMinutes: 25 } : undefined,
     } satisfies GameConfig;
   }
 
@@ -395,7 +410,7 @@ export class MapPlaylist {
       );
     }
     const map = playlist.shift()!;
-    const [maxPlayers] = calculateMapPlayerCounts(await getMapLandTiles(map));
+    const [maxPlayers] = mapPlayerCounts(await getMapLandTiles(map));
     return {
       donateGold: false,
       donateTroops: false,
@@ -600,11 +615,7 @@ export class MapPlaylist {
     }
 
     // Duos, Trios, and Quads should not get random spawn (as it defeats the purpose)
-    if (
-      playerTeams === Duos ||
-      playerTeams === Trios ||
-      playerTeams === Quads
-    ) {
+    if (playerTeams !== undefined && namedTeamSize(playerTeams) !== undefined) {
       excludedModifiers.push("isRandomSpawn");
     }
 
@@ -707,7 +718,7 @@ export class MapPlaylist {
     if (appliedForced.has("isWaterNukes")) isWaterNukes = true;
     if (appliedForced.has("isDoomsdayClock")) isDoomsdayClock = true;
 
-    // Crowded modifier: if the map's biggest player count (first number of calculateMapPlayerCounts) is 60 or lower (small maps),
+    // Crowded modifier: if the map's biggest player count (first number of mapPlayerCounts) is 60 or lower (small maps),
     // set player count to CROWDED_PLAYER_COUNT (or CROWDED_COMPACT_PLAYER_COUNT if compact map is also enabled)
     let crowdedMaxPlayers: number | undefined;
     if (isCrowded) {
@@ -847,17 +858,17 @@ export class MapPlaylist {
   ): GameMapType {
     const key = this.playlistKey(type, mode);
     if (type !== "goldrush" && Math.random() < REAL_WORLD_MAP_SHARE) {
-      const map = this.nextRealWorldMap(key, type, mode);
+      const map = this.nextRealWorldMap(key, type);
       if (map !== undefined) return map;
     }
     const playlist = this.playlists[key];
     if (playlist.length === 0) {
-      playlist.push(...this.generateNewPlaylist(type, mode));
+      playlist.push(...this.generateNewPlaylist(type));
     }
     if (playlist.length === 0) {
-      // The overrides zeroed every map in this queue; fall back to the build.
-      log.warn(`Map weight overrides empty the ${key} playlist, ignoring them`);
-      playlist.push(...this.generateNewPlaylist(type, mode, {}));
+      // The weights zeroed every map in this queue; fall back to the default.
+      log.warn(`Map weights empty the ${key} playlist, ignoring them`);
+      playlist.push(...this.generateNewPlaylist(type, {}));
     }
     return playlist.shift()!;
   }
@@ -868,12 +879,11 @@ export class MapPlaylist {
   private nextRealWorldMap(
     key: PlaylistKey,
     type: ScheduledPublicGameType,
-    mode?: GameMode,
   ): GameMapType | undefined {
     const playlist = (this.realWorldPlaylists[key] ??= []);
     if (playlist.length === 0) {
       const allowed = PRIME_TIME_MAPS.filter(
-        (map) => this.mapFrequency(map, type, mode, this.weightOverrides) > 0,
+        (map) => this.mapWeight(map, type, this.weights) > 0,
       );
       const next = new PseudoRandom(Date.now()).shuffleArray([...allowed]);
       // A new round never opens with the map that closed the last one.
@@ -900,11 +910,10 @@ export class MapPlaylist {
 
   private generateNewPlaylist(
     type: ScheduledPublicGameType,
-    mode?: GameMode,
-    overrides: MapWeightOverrides = this.weightOverrides,
+    weights: MapWeights = this.weights,
   ): GameMapType[] {
-    const maps = this.buildMapsList(type, mode, overrides);
     const rand = new PseudoRandom(Date.now());
+    const maps = this.buildMapsList(type, weights, rand);
     const playlist: GameMapType[] = [];
 
     const numAttempts = 10000;
@@ -951,65 +960,51 @@ export class MapPlaylist {
     return false;
   }
 
+  // Each map appears floor(weight) times, plus once more with probability
+  // equal to the fraction, so a weight of 2.3 averages 2.3 copies over
+  // playlists. If every weight is below 1 the rounding can leave the list
+  // empty; the heaviest map then stands in, so the caller's all-zero fallback
+  // never puts a 0-weight map back in.
   private buildMapsList(
     type: ScheduledPublicGameType,
-    mode: GameMode | undefined,
-    overrides: MapWeightOverrides,
+    weights: MapWeights,
+    rand: PseudoRandom,
   ): GameMapType[] {
     const maps: GameMapType[] = [];
-    for (const { type: map } of allMaps) {
+    let heaviest: { map: GameMapType; weight: number } | undefined;
+    const source =
+      type === "goldrush" ? GOLD_RUSH_MAPS : listedMaps.map((m) => m.type);
+    for (const map of source) {
       // The real-world maps have a rotation of their own (getNextMap).
       if (type !== "goldrush" && PRIME_TIME_MAPS.includes(map)) continue;
-      const freq = this.mapFrequency(map, type, mode, overrides);
-      for (let i = 0; i < freq; i++) {
+      const weight = this.mapWeight(map, type, weights);
+      if (weight > (heaviest?.weight ?? 0)) heaviest = { map, weight };
+      const copies = Math.floor(weight) + (rand.next() < weight % 1 ? 1 : 0);
+      for (let i = 0; i < copies; i++) {
         maps.push(map);
       }
     }
+    if (maps.length === 0 && heaviest !== undefined) maps.push(heaviest.map);
     return maps;
   }
 
-  // A map's tickets in a queue's rotation.
-  private mapFrequency(
+  // A map's rotation weight in a queue. Public queues play real-world maps
+  // only: a map in a non-real category weighs 0.
+  private mapWeight(
     map: GameMapType,
     type: ScheduledPublicGameType,
-    mode: GameMode | undefined,
-    overrides: MapWeightOverrides,
+    weights: MapWeights,
   ): number {
-    const buildInfo = allMaps.find((m) => m.type === map)!;
-    if (buildInfo.categories.some((c) => NON_REAL_CATEGORIES.includes(c))) {
+    // A fixed list, one ticket each: the API weights decide nothing here.
+    if (type === "goldrush") return GOLD_RUSH_MAPS.includes(map) ? 1 : 0;
+    const info = allMaps.find((m) => m.type === map);
+    if (
+      info === undefined ||
+      info.categories.some((c) => NON_REAL_CATEGORIES.includes(c))
+    ) {
       return 0;
     }
-    const mapInfo = { ...buildInfo, ...overrides[map] };
-    // Use per-mode frequency if set (>= 0), otherwise fall back to multiplayerFrequency.
-    switch (type) {
-      case "ffa":
-        return mapInfo.ffaFrequency >= 0
-          ? mapInfo.ffaFrequency
-          : mapInfo.multiplayerFrequency;
-      case "team":
-        return mapInfo.teamFrequency >= 0
-          ? mapInfo.teamFrequency
-          : mapInfo.multiplayerFrequency;
-      case "special":
-        // Special games are rolled as ffa or team (see getSpecialConfig), so
-        // fall back to the matching per-mode frequency before multiplayerFrequency.
-        // The per-mode frequency only counts here when it's a deliberate positive
-        // weight - a map opted out of ffa/team entirely (frequency 0, e.g. Sol,
-        // ArchipelagoSea) should still reach special via multiplayerFrequency.
-        if (mapInfo.specialFrequency >= 0) {
-          return mapInfo.specialFrequency;
-        } else if (mode === GameMode.Team) {
-          return mapInfo.teamFrequency > 0
-            ? mapInfo.teamFrequency
-            : mapInfo.multiplayerFrequency;
-        }
-        return mapInfo.ffaFrequency > 0
-          ? mapInfo.ffaFrequency
-          : mapInfo.multiplayerFrequency;
-      case "goldrush":
-        // A fixed list, one ticket each: the map files decide nothing here.
-        return GOLD_RUSH_MAPS.includes(map) ? 1 : 0;
-    }
+    return weights[map]?.[WEIGHT_KEYS[type]] ?? DEFAULT_MAP_WEIGHT;
   }
 
   private getTeamCount(map: GameMapType): TeamCountConfig {
@@ -1093,7 +1088,7 @@ export class MapPlaylist {
     playerTeams: TeamCountConfig,
   ): Promise<boolean> {
     const landTiles = await getMapLandTiles(map);
-    const [l, , s] = calculateMapPlayerCounts(landTiles);
+    const [l, , s] = mapPlayerCounts(landTiles);
     // Worst case: smallest tier with team mode 1.5x multiplier, capped at l
     let p = Math.min(Math.ceil(s * 1.5), l);
     // Apply compact 75% player reduction
@@ -1117,36 +1112,34 @@ export class MapPlaylist {
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.min(2, adjustedPlayerCount);
-      case Trios:
-        return Math.min(3, adjustedPlayerCount);
-      case Quads:
-        return Math.min(4, adjustedPlayerCount);
-      case HumansVsNations:
-        return adjustedPlayerCount; // adjustedPlayerCount is the human count
-      default:
-        return Math.floor(adjustedPlayerCount / playerTeams);
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.min(fixedSize, adjustedPlayerCount);
     }
+    if (playerTeams === HumansVsNations) {
+      return adjustedPlayerCount; // adjustedPlayerCount is the human count
+    }
+    if (typeof playerTeams === "number") {
+      return Math.floor(adjustedPlayerCount / playerTeams);
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   private numberOfTeams(
     adjustedPlayerCount: number,
     playerTeams: TeamCountConfig,
   ): number {
-    switch (playerTeams) {
-      case Duos:
-        return Math.floor(adjustedPlayerCount / 2);
-      case Trios:
-        return Math.floor(adjustedPlayerCount / 3);
-      case Quads:
-        return Math.floor(adjustedPlayerCount / 4);
-      case HumansVsNations:
-        return 2; // always 2 teams
-      default:
-        return playerTeams; // numeric value IS the team count
+    const fixedSize = namedTeamSize(playerTeams);
+    if (fixedSize !== undefined) {
+      return Math.floor(adjustedPlayerCount / fixedSize);
     }
+    if (playerTeams === HumansVsNations) {
+      return 2; // always 2 teams
+    }
+    if (typeof playerTeams === "number") {
+      return playerTeams; // numeric value IS the team count
+    }
+    throw new Error(`Unexpected TeamCountConfig: ${String(playerTeams)}`);
   }
 
   /**
@@ -1173,7 +1166,7 @@ export class MapPlaylist {
     isCompact: boolean,
   ): Promise<number | undefined> {
     const landTiles = await getMapLandTiles(map);
-    const [firstPlayerCount] = calculateMapPlayerCounts(landTiles);
+    const [firstPlayerCount] = mapPlayerCounts(landTiles);
     if (firstPlayerCount <= 60) {
       return isCompact ? CROWDED_COMPACT_PLAYER_COUNT : CROWDED_PLAYER_COUNT;
     }
@@ -1185,7 +1178,7 @@ export class MapPlaylist {
     isCompactMap?: boolean,
   ): Promise<number> {
     const landTiles = await getMapLandTiles(map);
-    const [l] = calculateMapPlayerCounts(landTiles);
+    const [l] = mapPlayerCounts(landTiles);
     const size = LOBBY_SIZES[Math.floor(Math.random() * LOBBY_SIZES.length)]!;
     // A compact map has a quarter of the land.
     const cap = isCompactMap ? Math.max(3, Math.floor(l * 0.25)) : l;

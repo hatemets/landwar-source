@@ -167,11 +167,13 @@ export class IncomePanel extends LitElement implements Controller {
           ${body.map(
             (r) => html`
               <span class=${r.total > 0 ? "" : "text-gray-500"}
-                >${translateText(r.labelKey)}${r.count !== null
-                  ? html`<span class="text-xs text-gray-400">
-                      · ${r.count}</span
-                    >`
-                  : ""}</span
+                >${translateText(r.labelKey)}${
+                  r.count !== null
+                    ? html`<span class="text-xs text-gray-400">
+                        · ${r.count}</span
+                      >`
+                    : ""
+                }</span
               >
               <span class="text-right">${fmt(r.perMin)}</span>
               <span class="text-right text-gray-400">${fmt(r.total)}</span>

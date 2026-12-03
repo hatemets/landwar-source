@@ -1,6 +1,6 @@
 import { GameType } from "@openfront/engine-api/game/GameTypes";
-import { GamePhase } from "../../src/server/GameServer";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GamePhase } from "../../src/server/GameServer";
 import { FILLER_CHURN_MAX_MS } from "../../src/server/LobbyFillers";
 import { makeClient, makeGame, startGame } from "../util/GameServerHarness";
 

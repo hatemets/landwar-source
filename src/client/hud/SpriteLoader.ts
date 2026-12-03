@@ -109,7 +109,7 @@ const coloredSpriteCache: Map<string, HTMLCanvasElement> = new Map();
 /**
  * Load a canvas and replace grayscale with border colors
  */
-export const colorizeCanvas = (
+const colorizeCanvas = (
   source: CanvasImageSource & { width: number; height: number },
   colorA: Colord,
   colorB: Colord,

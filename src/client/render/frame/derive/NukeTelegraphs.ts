@@ -13,7 +13,7 @@ export const TELEGRAPH_ENEMY = 2;
  * 0 = own nuke, 1 = ally/teammate, 2 = everyone else.
  * No local player (replay / spectator) → everything is 2 (enemy color).
  */
-function classifyOwner(
+export function classifyOwner(
   ownerID: number,
   localPlayerID: number,
   relationMatrix: Uint8Array | undefined,
@@ -53,6 +53,8 @@ export function extractNukeTelegraphs(
   const telegraphs: NukeTelegraphData[] = [];
   for (const u of units.values()) {
     if (u.targetTile === null || !u.isActive || u.waitTicks > 0) continue;
+    // One circle per salvo: followers share the leader's target.
+    if (u.salvoHidden) continue;
 
     const plan = motionPlans?.get(u.id);
     if (plan && plan.startTick > currentTick) continue;

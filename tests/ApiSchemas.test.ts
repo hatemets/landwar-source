@@ -365,22 +365,22 @@ describe("PlayerGameResultSchema", () => {
   });
 });
 
-describe("PublicPlayerGameSchema", () => {
-  const validGame = {
-    gameId: "g1",
-    start: "2024-06-01T00:00:00.000Z",
-    durationSeconds: 1234,
-    map: "World",
-    mode: "Team",
-    type: "Public",
-    playerTeams: "Duos",
-    rankedType: "unranked",
-    result: "victory" as const,
-    totalPlayers: 8,
-    username: "alice",
-    clanTag: "ABC",
-  };
+const validGame = {
+  gameId: "g1",
+  start: "2024-06-01T00:00:00.000Z",
+  durationSeconds: 1234,
+  map: "World",
+  mode: "Team",
+  type: "Public",
+  playerTeams: "Duos",
+  rankedType: "unranked",
+  result: "victory" as const,
+  totalPlayers: 8,
+  username: "alice",
+  clanTag: "ABC",
+};
 
+describe("PublicPlayerGameSchema", () => {
   it("accepts a fully-populated game", () => {
     expect(PublicPlayerGameSchema.safeParse(validGame).success).toBe(true);
   });

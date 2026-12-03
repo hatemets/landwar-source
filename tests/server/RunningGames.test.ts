@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { GameManager } from "../../src/server/GameManager";
-import { zeroCounters } from "../../src/server/telemetry/MatchTelemetry";
 import {
   cid,
   makeClient,
@@ -9,17 +8,11 @@ import {
   startGame,
 } from "../util/GameServerHarness";
 
-const telemetry = {
-  emit: () => "enqueued" as const,
-  counters: zeroCounters,
-  stop: () => {},
-};
-
 // infra/vm/deploy.sh waits for this count to reach 0 before it restarts the
 // server, so it counts only started games that a player is still in.
 describe("GameManager.runningGames", () => {
   it("counts started games with a connected player, not lobbies or empty games", () => {
-    const manager = new GameManager(mockLogger(), telemetry);
+    const manager = new GameManager(mockLogger());
     const lobby = manager.createGame(cid("lobby"), undefined)!;
     lobby.joinClient(makeClient());
 
@@ -33,7 +26,7 @@ describe("GameManager.runningGames", () => {
     startGame(abandoned);
     expect(manager.runningGames()).toBe(2);
 
-    mockWsOf(left).trigger("close");
+    void mockWsOf(left).trigger("close");
     expect(manager.runningGames()).toBe(1);
   });
 });

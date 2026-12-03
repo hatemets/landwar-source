@@ -1,4 +1,8 @@
-import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameMapType,
+  listedMaps,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 
 /**
@@ -121,6 +125,10 @@ export function getNationsForCompactMap(
     return defaultNationCount;
   }
   return nations;
+}
+
+export function getRandomMapType(): GameMapType {
+  return listedMaps[Math.floor(Math.random() * listedMaps.length)].type;
 }
 
 export function getUpdatedDisabledUnits(

@@ -45,7 +45,8 @@ export type AnalyticsEvent =
   | "invite_opened"
   | "match_ready"
   | "first_valid_action"
-  | "match_ended"
+  // Per player. The server sends match_started and match_ended, once per match.
+  | "player_match_ended"
   | "rematch_started"
   | "replay_shared";
 

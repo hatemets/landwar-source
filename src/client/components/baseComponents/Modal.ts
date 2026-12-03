@@ -1,7 +1,9 @@
 import { LitElement, PropertyValues, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import { documentStylesSheet } from "./SharedStyles";
+import { prefersReducedMotion } from "../../utilities/ReducedMotion";
+import { translateText } from "../../Utils";
 import { menuIcon } from "../ui/MenuIcon";
+import { documentStylesSheet } from "./SharedStyles";
 
 export type OModalTab = { key: string; label: string };
 
@@ -35,6 +37,13 @@ export class OModal extends LitElement {
 
   @property({ type: String })
   public appearance: "default" | "field" = "default";
+  /** A left-aligned panel with an unobscured preview of the game behind it. */
+  @property({ type: Boolean })
+  public sidePanel = false;
+
+  /** A short notice: a card as tall as its content, even on small screens. */
+  @property({ type: Boolean })
+  public fitContent = false;
 
   @property({ type: Array })
   public tabs: OModalTab[] = [];
@@ -45,10 +54,55 @@ export class OModal extends LitElement {
   @property({ attribute: false })
   public onTabChange?: (key: string) => void;
 
+  @property({ type: Boolean }) public showScrollToTop = false;
+  @state() private showScrollTopButton = false;
+  private scrollingToTop = false;
+  private lastScrollTop = 0;
+  private backdropMouseDown = false;
+  private backdropMouseUp: boolean | null = null;
+
   public onClose?: () => void;
+
+  public resetScrollToTop(): void {
+    this.scrollingToTop = false;
+    this.showScrollTopButton = false;
+    this.lastScrollTop = 0;
+  }
+
+  public syncScrollToTop(): void {
+    const scrollTop = this.scrollContainer?.scrollTop ?? 0;
+    this.scrollingToTop = false;
+    this.lastScrollTop = scrollTop;
+    this.showScrollTopButton = this.showScrollToTop && scrollTop > 200;
+  }
+
+  private handleBackdropMouseDown = (e: MouseEvent): void => {
+    this.backdropMouseDown = e.target === e.currentTarget;
+    this.backdropMouseUp = null;
+  };
+
+  private handleBackdropMouseUp = (e: MouseEvent): void => {
+    this.backdropMouseUp = e.target === e.currentTarget;
+  };
+
+  private handleBackdropClick = (e: MouseEvent): void => {
+    const startedOnBackdrop = this.backdropMouseDown;
+    const endedOnBackdrop = this.backdropMouseUp;
+    this.backdropMouseDown = false;
+    this.backdropMouseUp = null;
+    if (
+      startedOnBackdrop &&
+      endedOnBackdrop !== false &&
+      e.target === e.currentTarget
+    ) {
+      this.close();
+    }
+  };
 
   public open() {
     if (!this.isModalOpen) {
+      this.backdropMouseDown = false;
+      this.backdropMouseUp = null;
       if (!this.inline) {
         OModal.openCount = OModal.openCount + 1;
         if (OModal.openCount === 1) document.body.style.overflow = "hidden";
@@ -60,6 +114,7 @@ export class OModal extends LitElement {
   public close() {
     if (this.isModalOpen) {
       this.isModalOpen = false;
+      this.resetScrollToTop();
       this.onClose?.();
       if (!this.inline) {
         OModal.openCount = Math.max(0, OModal.openCount - 1);
@@ -97,6 +152,40 @@ export class OModal extends LitElement {
     if (this.scrollContainer) {
       this.scrollContainer.scrollTop = scrollTop;
     }
+  }
+
+  private handleScroll(e: Event) {
+    if (!this.showScrollToTop) return;
+    const target = e.currentTarget as HTMLElement;
+    const { scrollTop } = target;
+    if (this.scrollingToTop) {
+      if (scrollTop > this.lastScrollTop || scrollTop <= 200) {
+        this.scrollingToTop = false;
+      } else {
+        this.lastScrollTop = scrollTop;
+        return;
+      }
+    }
+    this.lastScrollTop = scrollTop;
+    this.showScrollTopButton = scrollTop > 200;
+  }
+
+  private handleScrollEnd(e: Event) {
+    if (!this.showScrollToTop) return;
+    this.scrollingToTop = false;
+    this.showScrollTopButton = (e.currentTarget as HTMLElement).scrollTop > 200;
+  }
+
+  private scrollToTop() {
+    this.scrollingToTop = true;
+    this.showScrollTopButton = false;
+    this.lastScrollTop = this.scrollContainer?.scrollTop ?? 0;
+    // The button unmounts on this click; keep keyboard focus inside the modal.
+    this.scrollContainer?.focus({ preventScroll: true });
+    this.scrollContainer?.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
   }
 
   disconnectedCallback() {
@@ -137,9 +226,11 @@ export class OModal extends LitElement {
               @click=${() => this.handleTabClick(tab.key)}
             >
               ${tab.label}
-              ${active
-                ? html`<div class="absolute bottom-0 left-3 right-3"></div>`
-                : ""}
+              ${
+                active
+                  ? html`<div class="absolute bottom-0 left-3 right-3"></div>`
+                  : ""
+              }
             </button>
           `;
         })}
@@ -147,6 +238,7 @@ export class OModal extends LitElement {
     `;
   }
 
+  /** Share scrolling and dismissal across pages, centered dialogs, and HUD panels. */
   render() {
     const shouldRender = this.isModalOpen || this.inline;
     if (!shouldRender) {
@@ -155,56 +247,110 @@ export class OModal extends LitElement {
 
     const backdropClass = this.inline
       ? "relative z-10 w-full h-full flex items-stretch bg-transparent"
-      : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
+      : this.sidePanel
+        ? "fixed inset-0 z-[9999] flex items-stretch justify-start overflow-hidden p-2 sm:p-4"
+        : "fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center overflow-hidden";
 
     const wrapperClass = this.inline
       ? "relative flex flex-col w-full h-full m-0 max-w-full max-h-none shadow-none"
-      : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
-          this.alwaysMaximized ? "h-auto" : ""
-        }`;
+      : this.sidePanel
+        ? "relative flex flex-col w-full h-full max-w-[400px] min-w-0"
+        : this.fitContent
+          ? "relative flex flex-col w-[calc(100%-2rem)] max-h-[calc(100%-2rem)]"
+          : `relative flex flex-col w-full h-full lg:w-[90%] lg:h-auto lg:min-w-[400px] lg:max-w-[900px] lg:m-8 lg:rounded-lg lg:max-h-[calc(100vh-4rem)] ${
+              this.alwaysMaximized ? "h-auto" : ""
+            }`;
     const wrapperStyle =
       !this.inline && this.maxWidth ? `max-width: ${this.maxWidth};` : "";
 
     const hasTabs = this.tabs.length > 0;
     // Every modal shares one shell; `appearance` is kept for callers but no
-    // longer changes the look.
-    // An inline modal is a page: it sits flat on the page background, not on
-    // a raised card.
-    const sectionClass = `relative flex-1 min-h-0 flex flex-col text-white overflow-hidden field-modal-shell ${
-      this.inline ? "field-modal-shell--flat" : ""
-    }`;
+    // longer changes the look. An inline modal is a page: it sits flat on the
+    // page background, not on a raised card. A side panel keeps upstream's
+    // graphics-panel surface so the game behind it stays visible.
+    const sectionClass = this.sidePanel
+      ? "graphics-panel-surface relative flex-1 min-h-0 flex flex-col text-white rounded-lg border overflow-hidden"
+      : `relative flex-1 min-h-0 flex flex-col text-white overflow-hidden field-modal-shell ${
+          this.inline ? "field-modal-shell--flat" : ""
+        } ${
+          // On compact screens body.page-open drops its bottom padding so the
+          // page reaches the bottom of the screen; keep the content above the
+          // home indicator.
+          this.inline ? "compact:pb-[env(safe-area-inset-bottom)]" : ""
+        }`;
 
     return html`
       <aside
         class="${backdropClass}"
-        @click=${this.inline ? null : () => this.close()}
+        @mousedown=${this.inline ? null : this.handleBackdropMouseDown}
+        @mouseup=${this.inline ? null : this.handleBackdropMouseUp}
+        @click=${this.inline ? null : this.handleBackdropClick}
       >
         <div
           @click=${(e: Event) => e.stopPropagation()}
           class="${wrapperClass}"
           style="${wrapperStyle}"
         >
-          ${this.inline || this.hideCloseButton
-            ? html``
-            : html`<div
-                class="absolute top-5 right-5 z-10 text-white cursor-pointer"
-                @click=${() => this.close()}
-              >
-                ${menuIcon("x", "size-4")}
-              </div>`}
-          ${!this.hideHeader && this.title
-            ? html`<div
-                class="px-6 py-4 text-xl font-semibold text-[var(--field-paper)]"
-              >
-                ${this.title}
-              </div>`
-            : html``}
+          ${
+            this.inline || this.hideCloseButton
+              ? html``
+              : html`<div
+                  class="absolute top-5 right-5 z-10 text-white cursor-pointer"
+                  @click=${() => this.close()}
+                >
+                  ${menuIcon("x", "size-4")}
+                </div>`
+          }
+          ${
+            !this.hideHeader && this.title
+              ? html`<div
+                  class="px-6 py-4 text-xl font-semibold text-[var(--field-paper)]"
+                >
+                  ${this.title}
+                </div>`
+              : html``
+          }
           <section class="${sectionClass}">
             <slot name="header"></slot>
             ${hasTabs ? this.renderTabs() : html``}
-            <div data-modal-scroll class="flex-1 min-h-0 overflow-y-auto">
+            <div
+              data-modal-scroll
+              tabindex="-1"
+              @scroll=${this.handleScroll}
+              @scrollend=${this.handleScrollEnd}
+              class="flex-1 min-h-0 overflow-y-auto outline-none ${
+                this.showScrollToTop ? "pb-16" : ""
+              }"
+            >
               <slot></slot>
             </div>
+            ${
+              this.showScrollToTop && this.showScrollTopButton
+                ? html`<button
+                    type="button"
+                    aria-label=${translateText("common.scroll_to_top")}
+                    class="absolute bottom-4 ${
+                      this.inline
+                        ? "compact:bottom-[calc(1rem+env(safe-area-inset-bottom))]"
+                        : ""
+                    } right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/80 border border-white/20 text-white shadow-lg backdrop-blur-md transition-all hover:bg-white/20 active:scale-95 cursor-pointer"
+                    @click=${this.scrollToTop}
+                  >
+                    <svg
+                      class="h-5 w-5 stroke-2"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                    >
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M12 19V5M5 12l7-7 7 7"
+                      />
+                    </svg>
+                  </button>`
+                : html``
+            }
           </section>
         </div>
       </aside>
