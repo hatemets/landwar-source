@@ -684,7 +684,7 @@
     "tab_all": "All",
     "team_count": "Number of teams",
     "team_size": "Team size",
-    "title": "Browse matches"
+    "title": "Detailed View"
   },
   "difficulty": {
     "difficulty": "Nation difficulty",
@@ -1225,12 +1225,9 @@
     "auto_spawned": "We chose your start position. Click land to move it.",
     "auto_spawned_solo": "We chose your start position.",
     "blank_default": "Leave a field blank to use the default. Enter a valid value to apply a modifier.",
-    "clear_region_filter": "All regions",
-    "filter_region": "Filter by map region",
+    "clear_region_filter": "Show lobbies from every region",
     "multiplayer_unavailable": "Multiplayer is unavailable. You can still play solo.",
-    "no_lobbies_hint": "Practice solo or create a lobby for friends.",
-    "play_description": "Real-time strategy for territory and alliances.",
-    "practice": "Practice",
+    "no_lobbies_hint": "Start a solo game, or create a lobby for friends.",
     "units_disabled": "{count} disabled",
     "valid_min": "Enter a value of {min} or more.",
     "valid_number": "Enter a valid number.",
@@ -1313,7 +1310,7 @@
     "create": "Create Lobby",
     "discord_avatar_alt": "Discord profile avatar",
     "inventory": "Inventory",
-    "join": "Join by code",
+    "join": "Join Lobby",
     "leaderboard": "Leaderboard",
     "login_discord": "Continue with Discord",
     "login_google": "Continue with Google",
@@ -1876,7 +1873,7 @@
     "spectate": "Spectate",
     "spectating": "Spectating! Loading the game...",
     "starting_gold": "Starting Gold",
-    "title": "Join by code",
+    "title": "Join Lobby",
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "public_game_modifier": {
@@ -1933,7 +1930,7 @@
     "teams_hvn": "Humans vs Nations",
     "teams_hvn_detailed": "{num} Humans vs {num} Nations",
     "title": "Match lobby",
-    "upcoming": "Upcoming matches",
+    "upcoming": "Upcoming",
     "waiting_for_players": "Waiting for players"
   },
   "radial_menu": {

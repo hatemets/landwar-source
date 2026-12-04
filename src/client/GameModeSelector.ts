@@ -2,12 +2,18 @@ import { GameMapType, GameType } from "@openfront/engine-api/game/GameTypes";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { nextPrimeTime } from "@openfront/shared/PrimeTime";
 import { PublicGameInfo, PublicGames } from "@openfront/shared/WireSchemas";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
-import { repeat } from "lit/directives/repeat.js";
 import { track } from "./Analytics";
+import "./components/ConquestGlobe";
+import type { GlobeRegionSelectEvent } from "./components/ConquestGlobe";
 import { lobbyCard, mapAspectRatios } from "./components/LobbyCard";
-import { MAP_REGIONS, mapRegions, type MapRegion } from "./globe/MapRegions";
+import {
+  MAP_REGIONS,
+  mapRegions,
+  type GlobeRegionPin,
+  type MapRegion,
+} from "./globe/MapRegions";
 import type { HostLobbyModal } from "./HostLobbyModal";
 import { showInGameAlert } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
@@ -36,6 +42,10 @@ import {
   translateText,
 } from "./Utils";
 import { isReplayShellHost } from "./VersionedReplay";
+
+/** Every action is a full pill of one height. Colour comes from the variant. */
+const SECONDARY_ACTION = "menu-action--secondary";
+const DISABLED = "opacity-50 cursor-not-allowed pointer-events-none";
 
 /**
  * THE REACHABILITY RULE (OPE-439). Stated once, here; every other call site
@@ -137,7 +147,7 @@ export class GameModeSelector extends LitElement {
   // multiplayerAllowedForBackend for why one missed heartbeat must not dim
   // these buttons.
   @state() private backendOutage = false;
-  // The upcoming list shows only lobbies in the selected region.
+  // The region picked on the globe; the upcoming list shows only its lobbies.
   @state() private regionFilter: MapRegion | null = null;
   private serverTimeOffset: number = 0;
   private countdownTimer: number | null = null;
@@ -159,7 +169,7 @@ export class GameModeSelector extends LitElement {
   // (past its 1s floor), so this is what stops a player leaning on it.
   @state() private retryCoolingDown = false;
   private retryCooldownTimer: number | undefined;
-  // A Retry press is waiting on the server list.
+  // A Retry press is waiting on the server list; the globe shows it loading.
   @state() private retryPending = false;
   // An update/drain signal arrived during a lobby wait; prompt on leave-lobby.
   private updateDeferred = false;
@@ -242,6 +252,7 @@ export class GameModeSelector extends LitElement {
     );
     document.addEventListener("join-lobby", this.onJoinLobby);
     document.addEventListener("leave-lobby", this.onLeaveLobby);
+    window.addEventListener("resize", this.onResize);
     // Pick up the current value in case username-input validated before us.
     const usernameInput = document.querySelector(
       "username-input",
@@ -269,6 +280,7 @@ export class GameModeSelector extends LitElement {
     );
     document.removeEventListener("join-lobby", this.onJoinLobby);
     document.removeEventListener("leave-lobby", this.onLeaveLobby);
+    window.removeEventListener("resize", this.onResize);
     super.disconnectedCallback();
   }
 
@@ -277,7 +289,6 @@ export class GameModeSelector extends LitElement {
     this.inLobby = false;
   }
 
-  /** Main refused the join (username gate): no lobby was entered. */
   // "Play again" after a public game (PlayAgain.ts): join the best lobby once
   // the list arrives. It expires, so a slow list cannot pull the player into
   // a lobby long after they started looking at the menu.
@@ -302,6 +313,7 @@ export class GameModeSelector extends LitElement {
     this.validateAndJoin(lobby);
   }
 
+  /** Main refused the join (username gate): no lobby was entered. */
   public releaseRefusedJoin(_gameID?: string): void {
     this.inLobby = false;
   }
@@ -311,6 +323,50 @@ export class GameModeSelector extends LitElement {
     if (e?.defaultPrevented) return;
     this.inLobby = true;
   };
+
+  private onResize = () => this.positionGlobe(false);
+
+  protected updated(): void {
+    this.positionGlobe(this.globePlaced);
+  }
+
+  // False until the globe has its first position, which is set without a
+  // transition so it does not slide in on page load.
+  private globePlaced = false;
+
+  /**
+   * While the lobby list loads, the globe sits centred under the "Upcoming"
+   * heading as the loading indicator. Once lobbies arrive (or the feed is
+   * known to be down) it slides back to its own column. Offsets use layout
+   * positions, which ignore the transform, so repeated calls are stable.
+   */
+  private positionGlobe(animate: boolean): void {
+    const globe = this.querySelector<HTMLElement>(".menu-globe");
+    const slot = this.querySelector<HTMLElement>(".menu-lobbies");
+    if (!globe || !slot) return;
+    const loading = this.lobbies === null && !this.offlineForLobbies();
+    // Under the "Upcoming" heading, which is the slot's first child.
+    const heading = slot.firstElementChild as HTMLElement | null;
+    const headingH = heading ? heading.offsetHeight + 8 : 0;
+    const dx = loading
+      ? slot.offsetLeft +
+        slot.offsetWidth / 2 -
+        (globe.offsetLeft + globe.offsetWidth / 2)
+      : 0;
+    const dy = loading ? slot.offsetTop + headingH - globe.offsetTop : 0;
+    const transform = `translate(${dx}px, ${dy}px)`;
+    // Over the empty lobby slot it sits on top, so it can still be dragged.
+    globe.classList.toggle("menu-globe--loading", loading);
+    if (!animate) {
+      globe.style.transition = "none";
+      globe.style.transform = transform;
+      void globe.offsetWidth; // commit before re-enabling the transition
+      globe.style.transition = "";
+      this.globePlaced = true;
+      return;
+    }
+    globe.style.transform = transform;
+  }
 
   private onLeaveLobby = () => {
     this.inLobby = false;
@@ -376,17 +432,31 @@ export class GameModeSelector extends LitElement {
     return this.backendOutage || this.feedGaveUp;
   }
 
-  private renderLobbiesUnavailable() {
+  private renderLobbiesUnavailable(heightClass: string) {
+    // An outage is our servers not answering, which is not the player being
+    // offline.
     const message = this.backendOutage
       ? "mode_selector.servers_unreachable"
       : "mode_selector.lobbies_unreachable";
-    return html`<div class="menu-feed-state">
-      <p role="status">
-        ${translateText(this.retryPending ? "common.loading" : message)}
-      </p>
+    return html`<div
+      role="status"
+      aria-live="polite"
+      class="menu-offline-card ${heightClass}"
+    >
+      <svg
+        class="menu-offline-card__icon"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 32 32"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle cx="16" cy="16" r="11" stroke="currentColor" />
+        <path d="M8 24 24 8" stroke="currentColor" />
+        <path d="M12 16h8" stroke="currentColor" />
+      </svg>
+      <p class="menu-offline-card__message">${translateText(message)}</p>
       <button
-        type="button"
-        class="menu-action"
+        class="menu-offline-card__retry"
         ?disabled=${this.retryCoolingDown}
         @click=${this.retryLobbies}
       >
@@ -395,9 +465,22 @@ export class GameModeSelector extends LitElement {
     </div>`;
   }
 
-  private renderNoOpenLobbies() {
-    return html`<div class="menu-feed-state" role="status">
-      <p>${translateText("private_lobby.no_open_lobbies")}</p>
+  private renderNoOpenLobbies(heightClass: string) {
+    return html`<div
+      role="status"
+      aria-live="polite"
+      class="lobby-empty-state ${heightClass}"
+    >
+      <img
+        class="lobby-empty-state__art"
+        src=${assetUrl("images/illustrations/Camp.webp")}
+        alt=""
+        aria-hidden="true"
+        draggable="false"
+      />
+      <p class="lobby-empty-state__message">
+        ${translateText("private_lobby.no_open_lobbies")}
+      </p>
       <p class="menu-empty-hint">
         ${translateText("landwar_ui.no_lobbies_hint")}
       </p>
@@ -417,9 +500,14 @@ export class GameModeSelector extends LitElement {
       this.openLobbyFeed(true);
       return;
     }
-    // An answer from the list API clears a confirmed outage.
+    // Shown over a feed that has not given up, this is a confirmed outage,
+    // which only an answer from the list API clears. The globe shows the
+    // attempt for at least a moment, so a fast failure does not just blink.
     this.retryPending = true;
-    void refreshServerList().finally(() => (this.retryPending = false));
+    void Promise.all([
+      refreshServerList(),
+      new Promise((resolve) => window.setTimeout(resolve, 1200)),
+    ]).finally(() => (this.retryPending = false));
   };
 
   private handleLobbiesUpdate(lobbies: PublicGames) {
@@ -431,7 +519,7 @@ export class GameModeSelector extends LitElement {
         detail: { payload: lobbies },
       }),
     );
-    // A region whose lobbies have all gone is removed from the filter.
+    // A region whose lobbies have all gone has no pin left to click.
     if (
       this.regionFilter !== null &&
       !this.allLobbies().some((l) =>
@@ -464,112 +552,141 @@ export class GameModeSelector extends LitElement {
     ];
   }
 
-  private availableRegions(): MapRegion[] {
-    const regions = new Set(
-      this.allLobbies().flatMap((lobby) =>
-        mapRegions(lobby.gameConfig?.gameMap),
-      ),
-    );
-    return MAP_REGIONS.filter((region) => regions.has(region));
+  /** A pin for each real-world region that has at least one lobby. */
+  private regionPins(): GlobeRegionPin[] {
+    const counts = new Map<MapRegion, number>();
+    for (const lobby of this.allLobbies()) {
+      for (const region of mapRegions(lobby.gameConfig?.gameMap)) {
+        counts.set(region, (counts.get(region) ?? 0) + 1);
+      }
+    }
+    return MAP_REGIONS.filter((r) => counts.has(r)).map((region) => ({
+      region,
+      label: translateText(`map_categories.${region}`),
+      count: counts.get(region)!,
+      selected: region === this.regionFilter,
+    }));
   }
 
-  private selectRegion = (event: Event) => {
-    const value = (event.currentTarget as HTMLSelectElement).value;
-    this.regionFilter = MAP_REGIONS.find((region) => region === value) ?? null;
+  // A second click on the selected region shows every lobby again.
+  private onRegionSelect = (e: Event) => {
+    const { region } = (e as GlobeRegionSelectEvent).detail;
+    this.regionFilter = this.regionFilter === region ? null : region;
   };
 
   render() {
     const region = this.regionFilter;
     const featuredLobbies = this.allLobbies()
       .filter(
-        (lobby) =>
-          lobby.gameConfig &&
-          (region === null ||
-            mapRegions(lobby.gameConfig.gameMap).includes(region)),
+        (l) =>
+          region === null || mapRegions(l.gameConfig?.gameMap).includes(region),
       )
+      // An even count fills the two-column grid.
       .slice(0, 6);
+    const showNoLobbies = this.lobbies !== null && featuredLobbies.length === 0;
+    const heroHeight = "menu-lobby-slot";
 
+    // Actions form one row of tiles above the lobby list and globe.
     return html`
       <div class="menu-play-board">
-        <section class="menu-play-intro" aria-labelledby="menu-play-title">
-          <div class="menu-play-intro__body">
-            <h1 id="menu-play-title">Kleopolis</h1>
-            <p>${translateText("landwar_ui.play_description")}</p>
-            <div class="menu-play-intro__actions">
-              ${this.renderAction(
-                translateText("main.play"),
-                this.openDetailedView,
-                { primary: true },
-              )}
-              ${this.renderAction(
-                translateText("landwar_ui.practice"),
-                this.openSinglePlayerModal,
-              )}
-            </div>
-            <div class="menu-play-intro__links">
-              ${this.renderAction(
-                translateText("main.join"),
-                this.openJoinLobby,
-                { gated: true },
-              )}
-              ${this.renderAction(
-                translateText("main.create"),
-                this.openHostLobby,
-                { gated: true },
-              )}
-              ${this.renderAction(
-                translateText("mode_selector.ranked"),
-                this.openRanked,
-                { gated: true },
-              )}
-              ${this.renderAction(
-                translateText("main.leaderboard"),
-                this.openLeaderboard,
-              )}
-            </div>
-            ${
-              this.backendOutage
-                ? html`<p class="menu-action-note" role="status">
-                    ${translateText("landwar_ui.multiplayer_unavailable")}
-                  </p>`
-                : nothing
-            }
-          </div>
-          <figure class="menu-atlas">
-            <img
-              src=${assetUrl("maps/europe/thumbnail.webp")}
-              alt=""
-              width="726"
-              height="418"
-              fetchpriority="high"
-            />
-            <figcaption>
-              <span>${translateText("map.europe")}</span>
-              <a href="/maps">${translateText("main.maps_link")}</a>
-            </figcaption>
-          </figure>
-        </section>
+        <h1 class="sr-only">${translateText("main.play")}</h1>
 
-        <section class="menu-lobbies" aria-labelledby="menu-lobbies-title">
+        <div class="menu-action-rail">
+          ${this.renderSmallActionCard(
+            translateText("main.solo"),
+            this.openSinglePlayerModal,
+            SECONDARY_ACTION,
+            undefined,
+            false,
+            "images/menu/SoloIcon.png",
+          )}
+          ${this.renderSmallActionCard(
+            translateText("main.create"),
+            this.openHostLobby,
+            SECONDARY_ACTION,
+            undefined,
+            true,
+            "images/menu/CreateLobbyIcon.png",
+          )}
+          ${this.renderSmallActionCard(
+            translateText("main.join"),
+            this.openJoinLobby,
+            SECONDARY_ACTION,
+            this.hostedLobbyCount(),
+            true,
+            "images/menu/JoinLobbyIcon.png",
+          )}
+          ${this.renderSmallActionCard(
+            translateText("mode_selector.ranked"),
+            this.openRanked,
+            SECONDARY_ACTION,
+            undefined,
+            true,
+            "images/menu/Ranked1v1Icon.png",
+          )}
+          ${this.renderSmallActionCard(
+            translateText("main.leaderboard"),
+            this.openLeaderboard,
+            SECONDARY_ACTION,
+            undefined,
+            false,
+            "images/menu/LeaderboardIcon.png",
+          )}
+          ${
+            this.backendOutage
+              ? html`<p class="menu-action-note" role="status">
+                  ${translateText("landwar_ui.multiplayer_unavailable")}
+                </p>`
+              : nothing
+          }
+        </div>
+
+        <div class="menu-lobbies">
           ${this.renderUpcomingHeading()} ${this.renderNextPrimeTime()}
           ${
             featuredLobbies.length > 0
               ? html`<div class="menu-lobby-list">
-                  ${repeat(
-                    featuredLobbies,
-                    (lobby) => lobby.gameID,
-                    (lobby) => this.renderLobbyCard(lobby),
-                  )}
+                  ${featuredLobbies.map((lobby) => {
+                    const config = lobby.gameConfig;
+                    const mode = config ? getGameModeLabel(config) : "";
+                    let subtitle =
+                      config?.nations === "disabled"
+                        ? mode
+                        : `${mode} · ${translateText("player_type.nation")}`;
+                    if (lobby.publicGameType === "primetime") {
+                      subtitle = `${translateText("public_lobby.prime_time")} · ${subtitle}`;
+                    }
+                    return html`<div class="min-w-0">
+                      ${this.renderLobbyCard(lobby, subtitle, heroHeight)}
+                    </div>`;
+                  })}
                 </div>`
               : this.lobbies === null
                 ? this.offlineForLobbies()
-                  ? this.renderLobbiesUnavailable()
-                  : html`<p class="menu-feed-state" role="status">
-                      ${translateText("common.loading")}
-                    </p>`
-                : this.renderNoOpenLobbies()
+                  ? this.renderLobbiesUnavailable(heroHeight)
+                  : // The globe, centred over this slot, is the loading indicator.
+                    html`<div
+                      class=${heroHeight}
+                      role="status"
+                      aria-label=${translateText("common.loading")}
+                    ></div>`
+                : showNoLobbies
+                  ? this.renderNoOpenLobbies(heroHeight)
+                  : nothing
           }
-        </section>
+        </div>
+
+        <conquest-globe
+          class="menu-globe"
+          fill="0.86"
+          interactive
+          .pins=${this.regionPins()}
+          @globe-region-select=${this.onRegionSelect}
+          ?orbiting=${
+            (this.lobbies === null && !this.offlineForLobbies()) ||
+            this.retryPending
+          }
+        ></conquest-globe>
       </div>
     `;
   }
@@ -583,7 +700,7 @@ export class GameModeSelector extends LitElement {
    * through this.
    *
    * Deliberately NOT implemented with the `disabled` attribute the way
-   * renderAction handles invalid input: a disabled control swallows
+   * renderSmallActionCard handles invalid input: a disabled control swallows
    * the click, leaving nothing to trigger the retry that
    * reportMultiplayerRefusal makes of it. The button stays clickable and
    * merely stops being actionable.
@@ -642,47 +759,81 @@ export class GameModeSelector extends LitElement {
     );
   };
 
+  // Number of open hosted lobbies waiting in the browser; shown as a chip
+  // on the Join button.
+  /**
+   * The heading over the upcoming column, and the way to the lobby browser now
+   * that the Detailed View button is gone. Heading and link are one control:
+   * side by side they were two runs of small uppercase text, and neither read
+   * as clickable. A heading may hold a button, so the h2 survives.
+   *
+   * Dims and stops responding on an invalid username, as the button it
+   * replaces did: openDetailedView's own check is a silent backstop that
+   * assumes its control already looks disabled.
+   */
+  /** Heading over the upcoming column; also the link to the lobby browser. */
   private renderUpcomingHeading() {
-    const regions = this.availableRegions();
-    const lobbyCount = this.allLobbies().length;
+    const count = this.advertisedLobbyCount();
+    const seeAllLabel =
+      count > 0
+        ? translateText("public_lobby.see_all", { count })
+        : translateText("detailed_view.title");
     return html`
-      <div class="menu-lobbies__heading">
-        <h2 id="menu-lobbies-title">
-          ${translateText("public_lobby.upcoming")}
-        </h2>
-        <div class="menu-lobbies__actions">
+      <div class="flex min-w-0 items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <h2
+            class="menu-lobby-heading truncate text-base font-semibold text-white"
+          >
+            ${translateText("public_lobby.upcoming")}
+          </h2>
           ${
-            regions.length > 0
-              ? html`<select
-                  class="field-input menu-region-filter"
-                  aria-label=${translateText("landwar_ui.filter_region")}
-                  .value=${this.regionFilter ?? ""}
-                  @change=${this.selectRegion}
+            this.regionFilter !== null
+              ? html`<button
+                  class="flex shrink-0 items-center gap-1 rounded-full border border-[#f2862e]/60 bg-[#f2862e]/15 py-0.5 pl-2.5 pr-1.5 text-sm font-medium text-white transition-colors hover:bg-[#f2862e]/25"
+                  aria-label=${translateText("landwar_ui.clear_region_filter")}
+                  title=${translateText("landwar_ui.clear_region_filter")}
+                  @click=${() => (this.regionFilter = null)}
                 >
-                  <option value="">
-                    ${translateText("landwar_ui.clear_region_filter")}
-                  </option>
-                  ${regions.map(
-                    (region) =>
-                      html` <option
-                        value=${region}
-                        ?selected=${region === this.regionFilter}
-                      >
-                        ${translateText(`map_categories.${region}`)}
-                      </option>`,
-                  )}
-                </select>`
-              : nothing
-          }
-          ${
-            lobbyCount > 6
-              ? this.renderAction(
-                  translateText("public_lobby.see_all", { count: lobbyCount }),
-                  this.openDetailedView,
-                )
+                  ${translateText(`map_categories.${this.regionFilter}`)}
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    class="size-4"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"
+                    />
+                  </svg>
+                </button>`
               : nothing
           }
         </div>
+        <button
+          @click=${this.openDetailedView}
+          ?disabled=${!this.inputValid}
+          aria-label=${seeAllLabel}
+          title=${seeAllLabel}
+          class="flex shrink-0 items-center gap-1 rounded-md py-1.5 pl-2.5 pr-1.5 text-sm font-medium text-[var(--field-muted)] transition-colors hover:bg-white/[0.06] hover:text-white ${
+            this.inputValid ? "" : DISABLED
+          }"
+        >
+          ${seeAllLabel}
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            class="size-4"
+            aria-hidden="true"
+          >
+            <path
+              fill-rule="evenodd"
+              d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"
+              clip-rule="evenodd"
+            />
+          </svg>
+        </button>
       </div>
     `;
   }
@@ -692,12 +843,7 @@ export class GameModeSelector extends LitElement {
    * while its lobby is open: the lobby card shows the countdown then.
    */
   private renderNextPrimeTime() {
-    if (
-      this.lobbies === null ||
-      (this.lobbies.games?.primetime?.length ?? 0) > 0
-    ) {
-      return nothing;
-    }
+    if ((this.lobbies?.games?.primetime?.length ?? 0) > 0) return nothing;
     const now = Date.now();
     const { startsAt } = nextPrimeTime(now);
     // Whole minutes: a seconds digit ticking hours ahead is noise.
@@ -714,57 +860,99 @@ export class GameModeSelector extends LitElement {
     </p>`;
   }
 
-  private renderAction(
+  /** Every lobby the browser lists, hosted included. */
+  private advertisedLobbyCount(): number {
+    return Object.values(this.lobbies?.games ?? {}).flat().length;
+  }
+
+  private hostedLobbyCount(): number {
+    return this.lobbies?.games?.hosted?.length ?? 0;
+  }
+
+  private renderSmallActionCard(
     title: string,
     onClick: () => void,
-    { gated = false, primary = false } = {},
+    bgClass: string = SECONDARY_ACTION,
+    badge?: number,
+    // Only the multiplayer action cards (create/ranked/join) pass this;
+    // the solo card is never gated (see openSinglePlayerModal) and must never
+    // show as disabled here.
+    gated: boolean = false,
+    icon?: string,
+    adornment: TemplateResult | typeof nothing = nothing,
   ) {
     const blocked = gated && !multiplayerAllowedForBackend(this.backendOutage);
     return html`
       <button
-        type="button"
         @click=${onClick}
         ?disabled=${!this.inputValid}
         aria-disabled=${blocked}
-        class="menu-action ${primary ? "menu-action--primary" : ""}"
+        class="menu-action relative ${bgClass} ${
+          !this.inputValid
+            ? DISABLED
+            : blocked
+              ? "opacity-50 cursor-not-allowed"
+              : ""
+        }"
       >
+        ${
+          icon
+            ? html`<img
+                class="menu-action__icon"
+                src=${assetUrl(icon)}
+                alt=""
+                aria-hidden="true"
+                draggable="false"
+              />`
+            : nothing
+        }
         ${title}
+        ${
+          badge
+            ? html`<span
+                class="absolute -top-2 -right-2 min-w-6 h-6 px-1.5 flex items-center justify-center rounded-full bg-red-500 text-white text-sm font-bold"
+                >${badge}</span
+              >`
+            : nothing
+        }
+        ${adornment}
       </button>
     `;
   }
 
-  private renderLobbyCard(lobby: PublicGameInfo) {
-    const config = lobby.gameConfig;
-    if (!config) return nothing;
-    const mode = getGameModeLabel(config);
-    const details =
-      config.nations === "disabled"
-        ? mode
-        : `${mode} · ${translateText("team_colors.nations")}`;
-    const subtitle =
-      lobby.publicGameType === "primetime"
-        ? `${translateText("public_lobby.prime_time")} · ${details}`
-        : details;
+  private renderLobbyCard(
+    lobby: PublicGameInfo,
+    titleContent: string | TemplateResult,
+    heightClass: string,
+  ) {
     const startAt = lobby.startsAt ?? lobby.autoStartAt;
     const timeRemaining =
       startAt === undefined
         ? undefined
         : getSecondsUntilServerTimestamp(startAt, this.serverTimeOffset);
-    const timeDisplay =
-      timeRemaining === undefined
-        ? translateText("public_lobby.waiting_for_players")
-        : timeRemaining > 0
-          ? translateText("public_lobby.starting_in", {
-              time: renderDuration(timeRemaining),
-            })
-          : translateText("public_lobby.starting_game");
 
-    // A live lobby card is independent of the list API.
+    let timeDisplay: string;
+    let timeDisplayUppercase = false;
+    if (timeRemaining === undefined) {
+      // No countdown yet: an empty pill says nothing a 0/N count doesn't.
+      timeDisplay = "";
+    } else if (timeRemaining > 0) {
+      timeDisplay = renderDuration(timeRemaining);
+    } else {
+      timeDisplay = translateText("public_lobby.starting_game");
+      timeDisplayUppercase = true;
+    }
+
+    // Socket-sourced, so a list-API outage neither dims this nor refuses it,
+    // for the reason in the rule at the top of this file.
     return lobbyCard({
       lobby,
-      subtitle,
+      subtitle: titleContent,
       timeDisplay,
+      timeDisplayUppercase,
       disabled: !this.inputValid,
+      blocked: false,
+      heightClass,
       onClick: () => this.validateAndJoin(lobby),
     });
   }

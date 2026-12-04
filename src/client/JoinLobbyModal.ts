@@ -30,6 +30,7 @@ import {
 import { track } from "./Analytics";
 import "./components/baseComponents/Button";
 import { BaseModal } from "./components/BaseModal";
+import { renderGlobeLoader } from "./components/ConquestGlobe";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { LobbyCardIconTag, lobbyCard } from "./components/LobbyCard";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
@@ -247,9 +248,7 @@ export class JoinLobbyModal extends BaseModal {
         <div class="joined-lobby__body custom-scrollbar">
           ${
             this.isConnecting
-              ? html`<p class="menu-feed-state" role="status">
-                  ${translateText("public_lobby.connecting")}
-                </p>`
+              ? renderGlobeLoader(translateText("public_lobby.connecting"))
               : html`
                   ${this.gameConfig ? this.renderGameConfig() : html``}
                   ${
@@ -428,15 +427,26 @@ export class JoinLobbyModal extends BaseModal {
   private renderHostedLobbies() {
     let content: TemplateResult;
     if (!this.hostedLobbiesLoaded) {
-      content = html`<p class="menu-feed-state" role="status">
-        ${translateText("common.loading")}
-      </p>`;
+      content = renderGlobeLoader(undefined, { compact: true });
     } else if (this.hostedLobbies.length === 0) {
-      content = html`<p class="menu-feed-state" role="status">
-        ${translateText("private_lobby.no_open_lobbies")}
-      </p>`;
+      content = html`<div
+        role="status"
+        aria-live="polite"
+        class="lobby-empty-state lobby-empty-state--large"
+      >
+        <img
+          class="lobby-empty-state__art"
+          src=${assetUrl("images/illustrations/FindLobby.webp")}
+          alt=""
+          aria-hidden="true"
+          draggable="false"
+        />
+        <p class="lobby-empty-state__message">
+          ${translateText("private_lobby.no_open_lobbies")}
+        </p>
+      </div>`;
     } else {
-      content = html`<div class="menu-lobby-list">
+      content = html`<div class="menu-lobby-list menu-lobby-list--wide">
         ${this.hostedLobbies.map((lobby) => this.renderHostedLobbyRow(lobby))}
       </div>`;
     }

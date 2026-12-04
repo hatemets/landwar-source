@@ -41,8 +41,7 @@ controls use role-based tokens for surfaces, controls and status.
 
 ### Screen priorities
 
-- Home gives Play the strongest emphasis. Practice and joining by code are
-  visible secondary actions. Match previews use game maps.
+- Home shows a row of action tiles above the upcoming list and the globe.
 - The lobby keeps the mode, player count and start state near the join action.
 - During a match, group resource readings and keep context-specific actions
   near the map. Show feedback when a mode or action changes.

@@ -270,10 +270,8 @@ export class DetailedGameViewModal extends BaseModal {
 
   protected renderBody(tab: string): TemplateResult {
     if (this.lobbies === null) {
-      return html`<div class="lobby-experience lobby-browser p-4 lg:p-6">
-        <p class="menu-feed-state" role="status">
-          ${translateText("common.loading")}
-        </p>
+      return html`<div class="lobby-experience lobby-browser">
+        ${this.renderLoadingSpinner()}
       </div>`;
     }
 
@@ -311,7 +309,9 @@ export class DetailedGameViewModal extends BaseModal {
                   <!-- One pane per scheduled bucket, cards stacked within it. -->
                   <div
                     class="grid grid-cols-1 gap-6 items-start ${
-                      SCHEDULED_PANES.length > 1 ? "lg:grid-cols-2" : ""
+                      SCHEDULED_PANES.length > 1
+                        ? "sm:grid-cols-2 xl:grid-cols-4"
+                        : ""
                     }"
                   >
                     ${SCHEDULED_PANES.map((type) =>
@@ -460,6 +460,7 @@ export class DetailedGameViewModal extends BaseModal {
       lobby,
       subtitle: getGameModeLabel(config),
       timeDisplay: this.timeDisplay(lobby, startAt),
+      timeDisplayUppercase: startAt === undefined,
       heightClass: "h-full",
       onClick: () => this.join(lobby),
       scenario: lobby.scenario && {
@@ -497,9 +498,7 @@ export class DetailedGameViewModal extends BaseModal {
       this.serverTimeOffset,
     );
     return seconds > 0
-      ? translateText("public_lobby.starting_in", {
-          time: renderDuration(seconds),
-        })
+      ? renderDuration(seconds)
       : translateText("public_lobby.starting_game");
   }
 
