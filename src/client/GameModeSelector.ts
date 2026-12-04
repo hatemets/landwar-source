@@ -606,12 +606,6 @@ export class GameModeSelector extends LitElement {
             false,
             "images/menu/LeaderboardIcon.png",
           )}
-          <button type="button" class="menu-invite" @click=${this.openFriends}>
-            <span>${translateText("landwar_ui.play_with_friends")}</span>
-            <span class="menu-invite__hint">
-              ${translateText("landwar_ui.play_with_friends_hint")}
-            </span>
-          </button>
           ${
             this.backendOutage
               ? html`<p class="menu-action-note" role="status">
@@ -721,18 +715,14 @@ export class GameModeSelector extends LitElement {
     );
   };
 
-  private openHostLobby = () => this.createPrivateLobby("create");
-
-  private openFriends = () => this.createPrivateLobby("friends_home");
-
-  private createPrivateLobby(mode: string) {
+  private openHostLobby = () => {
     if (this.blockedFromApiAction()) return;
     if (!this.validateUsername()) return;
-    track("play_clicked", { mode });
+    track("play_clicked", { mode: "create" });
     whenModalLoaded("host-lobby-modal", () =>
       (document.querySelector("host-lobby-modal") as HostLobbyModal)?.open(),
     );
-  }
+  };
 
   private openJoinLobby = () => {
     if (this.blockedFromApiAction()) return;

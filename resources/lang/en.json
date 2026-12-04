@@ -1228,8 +1228,6 @@
     "clear_region_filter": "Show lobbies from every region",
     "multiplayer_unavailable": "Multiplayer is unavailable. You can still play solo.",
     "no_lobbies_hint": "Start a solo game, or create a lobby for friends.",
-    "play_with_friends": "Play with friends",
-    "play_with_friends_hint": "Start a private match and send them the link",
     "units_disabled": "{count} disabled",
     "valid_min": "Enter a value of {min} or more.",
     "valid_number": "Enter a valid number.",

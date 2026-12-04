@@ -100,18 +100,6 @@ export class WinModal extends LitElement implements Controller {
               </button>`
             : null
         }
-        ${
-          this.canInviteFriends()
-            ? html`<button
-                type="button"
-                data-win-action="friends"
-                class="win-action win-action-main mt-3 w-full shrink-0"
-                @click=${() => this._handlePlayWithFriends()}
-              >
-                ${translateText("landwar_ui.play_with_friends")}
-              </button>`
-            : null
-        }
         <!-- Leaving is the quieter action, on the left; staying in the game
              is the main one, on the right. -->
         <div class="mt-4 flex flex-wrap justify-between gap-3 shrink-0">
@@ -240,23 +228,6 @@ export class WinModal extends LitElement implements Controller {
   private _handleExit() {
     this.hide();
     window.location.href = homeHref();
-  }
-
-  // A private game is with friends already.
-  private canInviteFriends(): boolean {
-    const config = this.game?.config();
-    return (
-      config !== undefined &&
-      !config.isReplay() &&
-      config.gameConfig().gameType !== GameType.Private
-    );
-  }
-
-  // Leaves for the menu, which opens a new private lobby (see Main).
-  private _handlePlayWithFriends() {
-    this.hide();
-    track("play_clicked", { mode: "friends_end" });
-    window.location.href = `${homeHref()}?friends`;
   }
 
   // A decided game the server archives: multiplayer only, since singleplayer

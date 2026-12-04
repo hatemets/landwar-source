@@ -162,15 +162,14 @@ describe("WinModal tick win handling", () => {
       ...modal!.querySelectorAll<HTMLButtonElement>("[data-win-action]"),
     ];
     expect(actions.map((b) => b.getAttribute("data-win-action"))).toEqual([
-      "friends",
       "exit",
       "keep",
     ]);
     // Leaving is the quiet button, staying the main one.
-    expect(actions[1].classList.contains("win-action-quiet")).toBe(true);
-    expect(actions[2].classList.contains("win-action-main")).toBe(true);
+    expect(actions[0].classList.contains("win-action-quiet")).toBe(true);
+    expect(actions[1].classList.contains("win-action-main")).toBe(true);
 
-    actions[2].click();
+    actions[1].click();
     await modal!.updateComplete;
     expect(modal!.isVisible).toBe(false);
   });

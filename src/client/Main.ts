@@ -1011,11 +1011,6 @@ class Client {
       window.location.href = homeHref();
     }
 
-    if (this.consumeFriendsUrl()) {
-      whenModalLoaded("host-lobby-modal", () => this.hostModal.open());
-      return;
-    }
-
     const requeueMode = this.consumeRequeueUrl();
     if (requeueMode !== null) {
       document.dispatchEvent(
@@ -1040,22 +1035,6 @@ class Client {
     return customElements.get("matchmaking-modal")
       ? this.matchmakingModal
       : null;
-  }
-
-  // "/?friends" asks for a new private lobby (the win screen's button).
-  private consumeFriendsUrl(): boolean {
-    const searchParams = new URLSearchParams(window.location.search);
-    if (!searchParams.has("friends")) return false;
-    searchParams.delete("friends");
-    const query = searchParams.toString();
-    history.replaceState(
-      null,
-      "",
-      window.location.pathname +
-        (query ? `?${query}` : "") +
-        window.location.hash,
-    );
-    return true;
   }
 
   // Returns the requeue mode ("/?requeue=3v3"; a bare or unknown value is
