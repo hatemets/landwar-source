@@ -1,4 +1,5 @@
 import {
+  ColoredTeams,
   Difficulty,
   GameMapSize,
   GameMapType,
@@ -19,7 +20,7 @@ import {
 import { describe, expect, test } from "vitest";
 import { setup } from "./util/Setup";
 
-function gameStart(fillers?: { username: string }[]): GameStartInfo {
+function gameStart(fillers?: GameStartInfo["fillers"]): GameStartInfo {
   return {
     gameID: "test1234",
     lobbyCreatedAt: 0,
@@ -63,6 +64,34 @@ describe("lobby fillers", () => {
 
   test("a game without fillers gets none", () => {
     expect(createLobbyFillers(gameStart(), new PseudoRandom(1))).toEqual([]);
+  });
+
+  test("uses the assigned filler team in the engine and accepts older records", async () => {
+    const start = GameStartInfoSchema.parse(
+      gameStart([
+        { username: "jonas07", teamIndex: 1 },
+        { username: "TheBaron" },
+      ]),
+    );
+    const fillers = createLobbyFillers(start, new PseudoRandom(1));
+    expect(fillers.map((f) => f.playerInfo.teamIndex)).toEqual([1, null]);
+
+    const game = await setup(
+      "plains",
+      {
+        gameMode: GameMode.Team,
+        playerTeams: 2,
+      },
+      [],
+      undefined,
+      undefined,
+      true,
+      fillers,
+    );
+    expect(game.allPlayers().map((p) => [p.name(), p.team()])).toEqual([
+      ["jonas07", ColoredTeams.Blue],
+      ["TheBaron", ColoredTeams.Red],
+    ]);
   });
 
   test("the start info accepts player-style names only", () => {

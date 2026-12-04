@@ -116,12 +116,15 @@ test("a game from another build is watched on its versioned shell", async () => 
   );
   vi.stubGlobal("fetch", fetchFn);
   try {
-    expect(await versionedViewerUrl("abcd1234")).toBeNull(); // dev: no shell host
+    // A DEV record names no build to open.
+    expect(await versionedViewerUrl("abcd1234", null)).toBeNull();
     expect(fetchFn).not.toHaveBeenCalled();
-    config("prod", "openfront.io");
-    expect(await versionedViewerUrl("abcd1234")).toBe(
-      "https://replay.openfront.io/abcd1234",
-    );
+    expect(
+      await versionedViewerUrl(
+        "abcd1234",
+        "0123456789abcdef0123456789abcdef01234567",
+      ),
+    ).toBe("/v/0123456/game/abcd1234");
   } finally {
     vi.unstubAllGlobals();
   }

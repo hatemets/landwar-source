@@ -11,11 +11,15 @@
 import { GameRecord, GameRecordSchema } from "@openfront/shared/WireSchemas";
 import { getApiBase } from "../ApiBase";
 import { ClientEnv } from "../ClientEnv";
+import { recordGitCommit } from "../VersionedReplay";
 
 export type RecordResult =
   | { kind: "record"; record: GameRecord }
-  /** Played on another build (or under another record schema). */
-  | { kind: "other_build" }
+  /**
+   * Played on another build (or under another record schema). gitCommit is
+   * that build, when the record names one.
+   */
+  | { kind: "other_build"; gitCommit: string | null }
   | { kind: "not_found" }
   | { kind: "unreachable" };
 
@@ -66,11 +70,13 @@ export async function fetchReplayRecord(
   // A record that doesn't match the schema is from another build (the
   // client-side replay treats it the same way).
   const parsed = GameRecordSchema.safeParse(raw);
-  if (!parsed.success) return { kind: "other_build" };
+  if (!parsed.success) {
+    return { kind: "other_build", gitCommit: recordGitCommit(raw) };
+  }
   const record = parsed.data;
   // DEV builds replay anything, like the client-side replay.
   if (ownCommit !== "DEV" && record.gitCommit !== ownCommit) {
-    return { kind: "other_build" };
+    return { kind: "other_build", gitCommit: recordGitCommit(record) };
   }
   return { kind: "record", record };
 }

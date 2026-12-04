@@ -112,6 +112,30 @@ describe("lobby friend marker", () => {
     expect(onKickPlayer).toHaveBeenCalledWith("pal");
   });
 
+  it("shows a team for each server-assigned seat without presence dots", async () => {
+    const view = await mount({
+      tableLayout: true,
+      gameMode: GameMode.Team,
+      teamCount: Duos,
+      currentClientID: "Chronos",
+      clients: [
+        client("Chronos", { teamIndex: 0 }),
+        client("TheBear", { teamIndex: 0 }),
+        client("ember891", { teamIndex: 1 }),
+        client("TheNight", { teamIndex: 1 }),
+      ],
+    });
+
+    const labels = view.querySelectorAll("tbody td:nth-child(2)");
+    expect(Array.from(labels, (cell) => cell.textContent?.trim())).toEqual([
+      "Red",
+      "Red",
+      "Blue",
+      "Blue",
+    ]);
+    expect(view.querySelector(".player-tag > [aria-hidden=true]")).toBeNull();
+  });
+
   it("withholds the marker when the viewer anonymizes names", async () => {
     new UserSettings().toggleRandomName();
 

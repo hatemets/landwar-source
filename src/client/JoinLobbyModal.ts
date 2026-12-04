@@ -1,5 +1,10 @@
-import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
+import {
+  CustomGameMap,
+  GameMode,
+  GameType,
+} from "@openfront/engine-api/game/GameTypes";
 import { GAME_ID_REGEX, GameConfig } from "@openfront/engine-api/Schemas";
+import { nationCountForGame } from "@openfront/engine-lib/game/NationCount";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
@@ -22,20 +27,22 @@ import {
   renderDuration,
   translateText,
 } from "../client/Utils";
+import { track } from "./Analytics";
+import "./components/baseComponents/Button";
 import { BaseModal } from "./components/BaseModal";
-import { renderGlobeLoader } from "./components/ConquestGlobe";
 import { GameStartAlertController } from "./components/GameStartAlertController";
 import { LobbyCardIconTag, lobbyCard } from "./components/LobbyCard";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
+import { whenModalLoaded } from "./LazyModals";
 import { SendSpectateEvent } from "./LobbyEvents";
 import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
 import "./components/CopyButton";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
+import type { SinglePlayerModal } from "./SinglePlayerModal";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import "./components/LobbyPlayerView";
-import { nationsConfigToSlider } from "./utilities/GameConfigHelpers";
 import {
   disabledUnitsTable,
   hostCheatsBox,
@@ -45,7 +52,12 @@ import {
   notableLobbySettings,
 } from "./utilities/LobbySettingsSummary";
 import { normaliseMapKey } from "./Utils";
-import { findVersionedShell } from "./VersionedReplay";
+import { findVersionedShell, recordGitCommit } from "./VersionedReplay";
+
+// How long a player waits in a public lobby before the bot match is offered,
+// and the least time to the start that still makes it worth offering.
+const BOT_OFFER_SECONDS = 30;
+const BOT_OFFER_MIN_WAIT = 45;
 
 @customElement("join-lobby-modal")
 export class JoinLobbyModal extends BaseModal {
@@ -54,7 +66,6 @@ export class JoinLobbyModal extends BaseModal {
   @property({ attribute: false }) eventBus: EventBus | null = null;
 
   @state() private players: ClientInfo[] = [];
-  @state() private fillerClientIDs: string[] = [];
   @state() private playerCount: number = 0;
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
@@ -78,6 +89,9 @@ export class JoinLobbyModal extends BaseModal {
 
   private leaveLobbyOnClose = true;
   private countdownTimerId: number | null = null;
+  // Set BOT_OFFER_SECONDS after joining a public lobby: see renderBotOffer.
+  @state() private botOfferReady = false;
+  private botOfferTimerId: number | null = null;
   private handledJoinTimeout = false;
 
   private readonly hostedLobbySocket = new PublicLobbySocket((lobbies) => {
@@ -171,23 +185,25 @@ export class JoinLobbyModal extends BaseModal {
     // start, so no client-side start check is needed here.
     if (this.isConnecting) return html``;
     const spectating = this.isSpectating;
-    const cls = (on: boolean) =>
-      `px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-widest transition ${
-        on ? "bg-white text-black" : "text-white/60 hover:text-white"
-      }`;
     return html`
-      <div class="flex items-center gap-1 rounded-xl bg-white/5 p-1">
+      <div class="lw-segmented">
         <button
-          class=${cls(!spectating)}
-          ?disabled=${!spectating}
-          @click=${() => this.setSpectating(false)}
+          type="button"
+          class="lw-segmented__option ${spectating ? "" : "is-selected"}"
+          aria-pressed=${!spectating}
+          @click=${() => {
+            if (spectating) this.setSpectating(false);
+          }}
         >
           ${translateText("private_lobby.play")}
         </button>
         <button
-          class=${cls(spectating)}
-          ?disabled=${spectating}
-          @click=${() => this.setSpectating(true)}
+          type="button"
+          class="lw-segmented__option ${spectating ? "is-selected" : ""}"
+          aria-pressed=${spectating}
+          @click=${() => {
+            if (!spectating) this.setSpectating(true);
+          }}
         >
           ${translateText("private_lobby.spectate")}
         </button>
@@ -219,6 +235,7 @@ export class JoinLobbyModal extends BaseModal {
               time: renderDuration(secondsRemaining),
             })
           : translateText("public_lobby.started");
+    const mode = this.gameConfig ? getGameModeLabel(this.gameConfig) : "";
     const maxPlayers = this.gameConfig?.maxPlayers ?? 0;
     // Seats, not connections: spectators are in the roster but hold none.
     const playerCount = this.players?.filter((p) => !p.spectator).length ?? 0;
@@ -226,13 +243,13 @@ export class JoinLobbyModal extends BaseModal {
       ? (this.lobbyCreatorClientID ?? "")
       : "";
     return html`
-      <div class="lobby-experience flex flex-col h-full">
-        <div class="flex-1 custom-scrollbar p-6 space-y-4 mr-1">
+      <div class="lobby-experience joined-lobby">
+        <div class="joined-lobby__body custom-scrollbar">
           ${
             this.isConnecting
-              ? html`
-                  ${renderGlobeLoader(translateText("public_lobby.connecting"))}
-                `
+              ? html`<p class="menu-feed-state" role="status">
+                  ${translateText("public_lobby.connecting")}
+                </p>`
               : html`
                   ${this.gameConfig ? this.renderGameConfig() : html``}
                   ${
@@ -243,7 +260,6 @@ export class JoinLobbyModal extends BaseModal {
                             .tableLayout=${true}
                             .gameMode=${this.gameConfig?.gameMode ?? GameMode.FFA}
                             .clients=${this.players}
-                            .fillerClientIDs=${this.fillerClientIDs}
                             .lobbyCreatorClientID=${hostClientID}
                             .currentClientID=${this.currentClientID}
                             .anonymizeNames=${
@@ -253,10 +269,15 @@ export class JoinLobbyModal extends BaseModal {
                             .isPublicGame=${
                               this.gameConfig?.gameType === GameType.Public
                             }
-                            .nationCount=${nationsConfigToSlider(
-                              this.gameConfig?.nations ?? "default",
-                              this.nationCount,
-                            )}
+                            .nationCount=${
+                              this.gameConfig
+                                ? nationCountForGame(
+                                    this.gameConfig,
+                                    this.nationCount,
+                                    playerCount,
+                                  )
+                                : 0
+                            }
                           ></lobby-player-view>
                         `
                       : ""
@@ -265,89 +286,138 @@ export class JoinLobbyModal extends BaseModal {
           }
         </div>
 
-        ${html`
-          <div
-            class="p-6 lg:p-6 border-t border-white/10 bg-black/60 backdrop-blur-md shrink-0 sticky bottom-0 z-10"
-          >
-            <div
-              class="w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 flex items-center justify-between gap-3"
-            >
-              <div class="flex flex-col">
-                <span
-                  class="text-[10px] font-bold uppercase tracking-widest text-white/40"
-                  >${translateText("public_lobby.status")}</span
-                >
-                <span
-                  data-test-lobby-status
-                  class="text-sm font-bold tabular-nums ${
-                    secondsRemaining !== null && secondsRemaining > 0
-                      ? "text-amber-300"
-                      : "text-white"
-                  }"
-                  >${statusLabel}</span
-                >
+        <footer class="joined-lobby__footer">
+          ${this.renderBotOffer(secondsRemaining)}
+          <div class="joined-lobby__summary">
+            <dl class="joined-lobby__facts">
+              <div>
+                <dt>${translateText("public_lobby.status")}</dt>
+                <dd data-test-lobby-status class="joined-lobby__status">
+                  ${statusLabel}
+                </dd>
               </div>
-              ${this.renderSpectateToggle()}
               ${
-                maxPlayers > 0
-                  ? html`
-                      <div
-                        class="flex items-center gap-2 text-white/80 text-xs font-bold uppercase tracking-widest"
-                      >
-                        <span>${playerCount}/${maxPlayers}</span>
-                        <svg
-                          class="w-4 h-4 text-white"
-                          fill="currentColor"
-                          viewBox="0 0 20 20"
-                        >
-                          <path
-                            d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3zM6 8a2 2 0 11-4 0 2 2 0 014 0zM16 18v-3a5.972 5.972 0 00-.75-2.906A3.005 3.005 0 0119 15v3h-3zM4.75 12.094A5.973 5.972 0 004 15v3H1v-3a3 3 0 013.75-2.906z"
-                          ></path>
-                        </svg>
-                      </div>
-                    `
-                  : html``
+                mode
+                  ? html`<div>
+                      <dt>${translateText("detailed_view.mode")}</dt>
+                      <dd>${mode}</dd>
+                    </div>`
+                  : nothing
               }
-            </div>
+              ${
+                maxPlayers > 0 || !this.isConnecting
+                  ? html`<div>
+                      <dt>${translateText("game_info_modal.players")}</dt>
+                      <dd>
+                        ${
+                          maxPlayers > 0
+                            ? `${playerCount} / ${maxPlayers}`
+                            : playerCount
+                        }
+                      </dd>
+                    </div>`
+                  : nothing
+              }
+            </dl>
+            ${this.renderSpectateToggle()}
           </div>
-        `}
+        </footer>
       </div>
     `;
+  }
+
+  // Few players are online, so a public lobby can take minutes to start. A
+  // player who has waited a while gets a way to play now: a local game
+  // against nations on the lobby's map. Taking it leaves the lobby.
+  private renderBotOffer(secondsRemaining: number | null) {
+    const config = this.gameConfig;
+    if (
+      !this.botOfferReady ||
+      this.isConnecting ||
+      config === null ||
+      config.gameType !== GameType.Public ||
+      config.gameMap === CustomGameMap ||
+      (secondsRemaining !== null && secondsRemaining <= BOT_OFFER_MIN_WAIT)
+    ) {
+      return nothing;
+    }
+    return html`
+      <div
+        class="mb-3 flex flex-wrap items-center justify-between gap-3"
+        data-bot-offer
+      >
+        <p class="text-sm text-white/70">
+          ${translateText("public_lobby.bot_offer")}
+        </p>
+        <o-button
+          title=${translateText("public_lobby.bot_offer_button")}
+          @click=${this.startBotMatch}
+        ></o-button>
+      </div>
+    `;
+  }
+
+  private startBotMatch = () => {
+    const config = this.gameConfig;
+    if (config === null) return;
+    const gameMap = config.gameMap;
+    if (gameMap === CustomGameMap) return;
+    const gameMapSize = config.gameMapSize;
+    track("play_clicked", { mode: "lobby_bot_match" });
+    this.closeAndLeave();
+    whenModalLoaded("single-player-modal", () => {
+      void (
+        document.querySelector("single-player-modal") as SinglePlayerModal
+      )?.startBotMatch(gameMap, gameMapSize);
+    });
+  };
+
+  private armBotOffer() {
+    this.clearBotOffer();
+    this.botOfferTimerId = window.setTimeout(() => {
+      this.botOfferTimerId = null;
+      this.botOfferReady = true;
+    }, BOT_OFFER_SECONDS * 1000);
+  }
+
+  private clearBotOffer() {
+    if (this.botOfferTimerId !== null) {
+      clearTimeout(this.botOfferTimerId);
+      this.botOfferTimerId = null;
+    }
+    this.botOfferReady = false;
   }
 
   private renderJoinForm() {
     return html`
       <div
-        class="lobby-experience lobby-experience--join-form custom-scrollbar p-6 space-y-4 mr-1"
+        class="lobby-experience lobby-experience--join-form custom-scrollbar p-4 sm:p-6"
       >
-        <form @submit=${this.joinLobbyFromInput}>
-          <div class="flex flex-col gap-3 md:flex-row md:gap-2">
+        <form class="lobby-code-form" @submit=${this.joinLobbyFromInput}>
+          <div class="lobby-code-form__field">
+            <label for="lobbyIdInput"
+              >${translateText("private_lobby.enter_id")}</label
+            >
             <input
               type="text"
               id="lobbyIdInput"
-              placeholder=${translateText("private_lobby.enter_id")}
-              @keyup=${this.handleChange}
-              class="field-input md:flex-1"
+              @change=${this.handleChange}
+              class="field-input"
               autocomplete="off"
+              autocapitalize="off"
               spellcheck="false"
             />
-            <div class="flex gap-2 md:flex-1">
-              <div class="flex-[2] md:flex-1">
-                <o-button
-                  title=${translateText("private_lobby.join_lobby")}
-                  width="block"
-                  submit
-                ></o-button>
-              </div>
-              <div class="flex-1">
-                <o-button
-                  variant="secondary"
-                  title=${translateText("private_lobby.spectate")}
-                  width="block"
-                  @click=${this.spectateLobbyFromInput}
-                ></o-button>
-              </div>
-            </div>
+          </div>
+          <div class="lobby-code-form__actions">
+            <o-button
+              title=${translateText("private_lobby.join_lobby")}
+              submit
+            ></o-button>
+            <o-button
+              variant="secondary"
+              title=${translateText("private_lobby.spectate")}
+              @click=${this.spectateLobbyFromInput}
+            ></o-button>
           </div>
         </form>
         ${this.renderHostedLobbies()}
@@ -358,34 +428,21 @@ export class JoinLobbyModal extends BaseModal {
   private renderHostedLobbies() {
     let content: TemplateResult;
     if (!this.hostedLobbiesLoaded) {
-      content = renderGlobeLoader(undefined, { compact: true });
+      content = html`<p class="menu-feed-state" role="status">
+        ${translateText("common.loading")}
+      </p>`;
     } else if (this.hostedLobbies.length === 0) {
-      content = html`<div
-        role="status"
-        aria-live="polite"
-        class="lobby-empty-state lobby-empty-state--large"
-      >
-        <img
-          class="lobby-empty-state__art"
-          src=${assetUrl("images/illustrations/FindLobby.webp")}
-          alt=""
-          aria-hidden="true"
-          draggable="false"
-        />
-        <p class="lobby-empty-state__message">
-          ${translateText("private_lobby.no_open_lobbies")}
-        </p>
-      </div>`;
+      content = html`<p class="menu-feed-state" role="status">
+        ${translateText("private_lobby.no_open_lobbies")}
+      </p>`;
     } else {
-      content = html`<div class="menu-lobby-list menu-lobby-list--wide">
+      content = html`<div class="menu-lobby-list">
         ${this.hostedLobbies.map((lobby) => this.renderHostedLobbyRow(lobby))}
       </div>`;
     }
     return html`
-      <div class="pt-4">
-        <h3 class="text-sm font-semibold text-white mb-3">
-          ${translateText("private_lobby.open_lobbies")}
-        </h3>
+      <div class="lobby-code-results">
+        <h3 class="mb-3">${translateText("private_lobby.open_lobbies")}</h3>
         ${content}
       </div>
     `;
@@ -432,8 +489,7 @@ export class JoinLobbyModal extends BaseModal {
       startAt === undefined
         ? undefined
         : getSecondsUntilServerTimestamp(startAt, this.hostedServerTimeOffset);
-    // The same card as the homepage's upcoming list: the map fills it and
-    // the details sit on the map.
+    // Use the same match row as the upcoming list.
     return lobbyCard({
       lobby,
       subtitle: getGameModeLabel(c),
@@ -540,6 +596,7 @@ export class JoinLobbyModal extends BaseModal {
     this.gameStartAlert.reset();
     this.isConnecting = true;
     this.handledJoinTimeout = false;
+    this.armBotOffer();
     this.startLobbyUpdates();
     if (lobbyInfo) {
       this.updateFromLobby(lobbyInfo);
@@ -552,6 +609,7 @@ export class JoinLobbyModal extends BaseModal {
 
   private resetTrackingState() {
     this.stopLobbyUpdates();
+    this.clearBotOffer();
     this.currentLobbyId = "";
     this.currentClientID = "";
     this.isConnecting = false;
@@ -580,6 +638,7 @@ export class JoinLobbyModal extends BaseModal {
     this.hostedLobbies = [];
     this.hostedLobbiesLoaded = false;
     this.clearCountdownTimer();
+    this.clearBotOffer();
     this.stopLobbyUpdates();
 
     if (this.leaveLobbyOnClose) {
@@ -603,6 +662,7 @@ export class JoinLobbyModal extends BaseModal {
   disconnectedCallback() {
     this.hostedLobbySocket.stop();
     this.clearCountdownTimer();
+    this.clearBotOffer();
     this.stopLobbyUpdates();
     super.disconnectedCallback();
   }
@@ -647,23 +707,22 @@ export class JoinLobbyModal extends BaseModal {
     const thumbnailUrl = assetUrl(
       `maps/${encodeURIComponent(normalizedMap)}/thumbnail.webp`,
     );
-    const modeSubtitle = getGameModeLabel(c);
-
     const settings = notableLobbySettings(c, this.nationCount);
 
     // Size the frame to the image, so tall maps do not leave wide gutters.
 
     return html`
-      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
-        <span class="text-lg font-bold text-white">${mapName}</span>
-        <span class="text-sm text-white/60">${modeSubtitle}</span>
-      </div>
+      <h2 class="joined-lobby__map-heading">${mapName}</h2>
       <div class="lobby-briefing">
         <div data-test-map-preview class="lobby-briefing__map">
           <img
             src=${thumbnailUrl}
             alt=${mapName ?? c.gameMap}
             class="block object-contain"
+            @load=${(e: Event) => {
+              const frame = (e.target as HTMLElement).parentElement;
+              if (frame) frame.style.display = "";
+            }}
             @error=${(e: Event) => {
               const frame = (e.target as HTMLElement).parentElement;
               if (frame) frame.style.display = "none";
@@ -682,7 +741,6 @@ export class JoinLobbyModal extends BaseModal {
 
   private updateFromLobby(lobby: GameInfo | PublicGameInfo) {
     this.players = "clients" in lobby ? (lobby.clients ?? []) : [];
-    this.fillerClientIDs = "fillers" in lobby ? (lobby.fillers ?? []) : [];
     if ("serverTime" in lobby && typeof lobby.serverTime === "number") {
       this.serverTimeOffset = calculateServerTimeOffset(lobby.serverTime);
     }
@@ -1004,6 +1062,16 @@ export class JoinLobbyModal extends BaseModal {
     const archiveData = await archiveResponse.json();
     const parsed = GameRecordSchema.safeParse(archiveData);
     if (!parsed.success) {
+      // A record from an older build may not match today's schema: that
+      // build's own shell can still read it.
+      if (
+        await this.redirectToVersionedShell(
+          lobbyId,
+          recordGitCommit(archiveData),
+        )
+      ) {
+        return "redirected";
+      }
       return "version_mismatch";
     }
 
@@ -1014,7 +1082,7 @@ export class JoinLobbyModal extends BaseModal {
         `Git commit hash mismatch for game ${safeLobbyId}`,
         archiveData.details,
       );
-      if (await this.redirectToVersionedShell(lobbyId)) {
+      if (await this.redirectToVersionedShell(lobbyId, parsed.data.gitCommit)) {
         return "redirected";
       }
       return "version_mismatch";
@@ -1045,16 +1113,14 @@ export class JoinLobbyModal extends BaseModal {
     return "success";
   }
 
-  // The record was produced by a different build. replay.<domain>/<gameId>
-  // serves the matching versioned shell (uploaded by update.sh on every
-  // deploy); if it exists, navigate there and let that build replay the game
-  // (#4934).
-  private async redirectToVersionedShell(lobbyId: string): Promise<boolean> {
-    const url = await findVersionedShell(
-      ClientEnv.jwtAudience(),
-      lobbyId,
-      window.location.hostname,
-    );
+  // The record was produced by a different build. /v/<commit>/game/<id>
+  // serves the matching versioned shell (kept by deploy.sh on every deploy);
+  // if it exists, navigate there and let that build replay the game (#4934).
+  private async redirectToVersionedShell(
+    lobbyId: string,
+    gitCommit: string | null,
+  ): Promise<boolean> {
+    const url = await findVersionedShell(lobbyId, gitCommit);
     if (url === null) {
       return false;
     }

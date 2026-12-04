@@ -72,8 +72,10 @@ import {
   type TurnstileToken,
 } from "./TurnstileToken";
 // Before the first userMeResponse, for the modals that load after it.
+import { consumePlayAgainUrl } from "./PlayAgain";
 import type { ScenarioEditor } from "./scenario/ScenarioEditor";
 import { parseScenarioEditorHash } from "./scenario/ScenarioEditorRoute";
+import type { SinglePlayerModal } from "./SinglePlayerModal";
 import { tabAttention } from "./TabAttention";
 import { lastUserMeResponse } from "./UserMeBroadcast";
 // The UsernameInput class is used as a type; retain this for registration.
@@ -1018,6 +1020,20 @@ class Client {
           detail: { mode: requeueMode },
         }),
       );
+    }
+
+    // "Play again" from the win screen (PlayAgain.ts).
+    const playAgain = consumePlayAgainUrl();
+    if (playAgain?.kind === "solo") {
+      const config = playAgain.config;
+      whenModalLoaded("single-player-modal", () => {
+        if (menuChromeIsTornDown()) return;
+        void (
+          document.querySelector("single-player-modal") as SinglePlayerModal
+        )?.playAgain(config);
+      });
+    } else if (playAgain?.kind === "public") {
+      this.gameModeSelector?.joinNextPublicLobby();
     }
   }
 

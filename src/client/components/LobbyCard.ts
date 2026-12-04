@@ -59,9 +59,8 @@ export interface LobbyCardOptions {
   lobby: PublicGameInfo;
   /** Bottom-bar subtitle: the game mode, e.g. "FFA" or "5 teams of 20". */
   subtitle: string | TemplateResult;
-  /** Right-hand pill: countdown, "Starting…", or a status word. */
+  /** Countdown or start status. */
   timeDisplay: string;
-  timeDisplayUppercase?: boolean;
   onClick: () => void;
   disabled?: boolean;
   /**
@@ -119,7 +118,6 @@ export function lobbyCard({
   lobby,
   subtitle,
   timeDisplay,
-  timeDisplayUppercase = false,
   onClick,
   disabled = false,
   blocked = false,
@@ -199,7 +197,7 @@ export function lobbyCard({
           scenario?.thumbnailUrl ??
           terrainMapFileLoader.getMapData(mapType).webpPath
         }
-        alt=${mapName ?? mapType}
+        alt=""
         @load=${showImage}
         @error=${hideImage}
         draggable="false"
@@ -208,6 +206,8 @@ export function lobbyCard({
       <span class="menu-lobby-card__name">${title}</span>
       <span class="menu-lobby-card__details">${subtitleLine}</span>
       <span class="menu-lobby-card__count"
+        ><span class="sr-only"
+          >${translateText("game_info_modal.players")} </span
         >${playerCount}<svg
           class="menu-lobby-card__count-icon"
           viewBox="0 0 20 20"
@@ -218,25 +218,10 @@ export function lobbyCard({
             d="M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM14.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM1.62 16.23a1.24 1.24 0 0 1-.7-1.29 6.1 6.1 0 0 1 12.16 0c.06.53-.22 1.04-.7 1.29A11.94 11.94 0 0 1 7 17.5c-1.93 0-3.75-.46-5.38-1.27ZM14.25 15.5h-.05c.03-.27.04-.55.02-.84a7.58 7.58 0 0 0-1.55-4.06 4.5 4.5 0 0 1 6.21 3.95 1 1 0 0 1-.5.9 9.92 9.92 0 0 1-4.13 1.05Z"
           /></svg
       ></span>
-      ${
-        timeDisplay
-          ? html`<span
-              class="menu-lobby-card__clock ${
-                timeDisplayUppercase ? "" : "normal-case"
-              }"
-              >${timeDisplay}</span
-            >`
-          : nothing
-      }
       <span class="menu-lobby-card__status">
         ${
           timeDisplay
-            ? html`<span
-                class="menu-lobby-card__time ${
-                  timeDisplayUppercase ? "" : "normal-case"
-                }"
-                >${timeDisplay}</span
-              >`
+            ? html`<span class="menu-lobby-card__time">${timeDisplay}</span>`
             : nothing
         }
         ${

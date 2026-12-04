@@ -88,7 +88,7 @@ export function createLobbyFillers(
           false,
           null,
           [],
-          null,
+          f.teamIndex ?? null,
           null,
           true,
         ),

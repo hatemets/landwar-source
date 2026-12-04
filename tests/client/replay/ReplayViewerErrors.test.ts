@@ -226,7 +226,9 @@ test.each([
 ] as const)(
   "a record that can't be processed here (%s) is an error",
   async (kind, text) => {
-    vi.mocked(fetchReplayRecord).mockResolvedValue({ kind });
+    vi.mocked(fetchReplayRecord).mockResolvedValue(
+      kind === "other_build" ? { kind, gitCommit: null } : { kind },
+    );
     const { v } = viewer();
     await v.open();
     expect(v.status).toBe("error");

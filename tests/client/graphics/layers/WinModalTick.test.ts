@@ -12,6 +12,8 @@ vi.mock("../../../../src/client/Utils", () => ({
     (team: string | null) => (team === "Red" ? "Rood" : (team ?? "")), // "Rood" is Dutch for "Red"
   ),
   homeHref: vi.fn(() => "/"),
+  renderDuration: vi.fn((seconds: number) => `${seconds}s`),
+  textDirection: vi.fn(() => "ltr"),
 }));
 
 import {
@@ -40,6 +42,7 @@ function makeGame(opts: {
       clientID: () => opts.myClientID ?? null,
     }),
     inSpawnPhase: () => false,
+    elapsedGameSeconds: () => 96,
     updatesSinceLastTick: () => ({ [GameUpdateType.Win]: [winUpdate] }),
     playerByClientID: () => opts.winnerPlayer,
     gameID: () => "game-1",
@@ -152,7 +155,7 @@ describe("WinModal tick win handling", () => {
     expect(exit!.parentElement!.classList.contains("hidden")).toBe(false);
   });
 
-  it("puts leaving on the left and staying on the right, and staying closes the modal", async () => {
+  it("leads with staying and dismisses the result when selected", async () => {
     setup(makeGame({ winner: ["team", "Blue"], myTeam: "Blue" }));
     document.body.appendChild(modal!);
     modal!.show();
@@ -162,14 +165,13 @@ describe("WinModal tick win handling", () => {
       ...modal!.querySelectorAll<HTMLButtonElement>("[data-win-action]"),
     ];
     expect(actions.map((b) => b.getAttribute("data-win-action"))).toEqual([
-      "exit",
       "keep",
+      "exit",
     ]);
-    // Leaving is the quiet button, staying the main one.
-    expect(actions[0].classList.contains("win-action-quiet")).toBe(true);
-    expect(actions[1].classList.contains("win-action-main")).toBe(true);
+    expect(actions[0].classList.contains("win-action-main")).toBe(true);
+    expect(actions[1].classList.contains("win-action-quiet")).toBe(true);
 
-    actions[1].click();
+    actions[0].click();
     await modal!.updateComplete;
     expect(modal!.isVisible).toBe(false);
   });

@@ -35,3 +35,13 @@ export function pressWithoutFocus(e: MouseEvent): void {
     document.activeElement.blur();
   }
 }
+
+/** Close an expanded HUD disclosure with Escape and return focus to its label. */
+export function handleDisclosureKey(e: KeyboardEvent): void {
+  keepPressKeysFromGame(e);
+  const disclosure = e.currentTarget as HTMLDetailsElement;
+  if (e.type !== "keydown" || e.key !== "Escape" || !disclosure.open) return;
+  e.stopPropagation();
+  disclosure.open = false;
+  disclosure.querySelector("summary")?.focus();
+}

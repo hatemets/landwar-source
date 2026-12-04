@@ -134,6 +134,15 @@ export class PlayerPanel extends LitElement implements Controller {
     eventBus.on(ToggleBreakSamsEvent, (event) => {
       this.uiState.breakSams = event.breakSams;
       this.requestUpdate();
+      // The V key toggles it with the panel closed: say which way it went.
+      showToast(
+        translateText(
+          event.breakSams
+            ? "player_panel.break_sams_toast_on"
+            : "player_panel.break_sams_toast_off",
+        ),
+        event.breakSams ? "green" : "red",
+      );
     });
     eventBus.on(PlayerReportedEvent, (event) => {
       this.reportedClientIDs.add(event.reported);

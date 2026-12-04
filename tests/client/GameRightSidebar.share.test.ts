@@ -109,7 +109,7 @@ describe("GameRightSidebar share button", () => {
     return img ? (img.parentElement as HTMLElement) : null;
   }
 
-  it("renders a 20x20 share button between settings and exit in multiplayer games", async () => {
+  it("renders 26-pixel controls with share between settings and exit in multiplayer games", async () => {
     const el = await mount({ gameType: GameType.Public });
     const shareBtn = getShareButton(el);
 
@@ -123,12 +123,14 @@ describe("GameRightSidebar share button", () => {
     expect(img).not.toBeNull();
     expect(img?.getAttribute("alt")).toBe("");
     expect(img?.getAttribute("aria-hidden")).toBe("true");
-    expect(img?.getAttribute("width")).toBe("20");
-    expect(img?.getAttribute("height")).toBe("20");
 
     // Verify ordering: settings button -> share button -> exit button
     const container = el.renderRoot.querySelector("aside");
     expect(container).not.toBeNull();
+    for (const control of container!.querySelectorAll("img")) {
+      expect(control.getAttribute("width")).toBe("26");
+      expect(control.getAttribute("height")).toBe("26");
+    }
     const buttons = Array.from(
       container!.querySelectorAll<HTMLElement>(".cursor-pointer"),
     );

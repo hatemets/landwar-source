@@ -8,6 +8,8 @@ import type { GameView } from "../../src/client/view";
 
 vi.mock("../../src/client/Utils", () => ({
   translateText: vi.fn((key: string) => key),
+  renderDuration: vi.fn((seconds: number) => `${Math.floor(seconds)}s`),
+  textDirection: vi.fn(() => "ltr"),
   getTranslatedPlayerTeamLabel: vi.fn((team: string | null) => team ?? ""),
   homeHref: vi.fn(() => "/"),
   copyToClipboard: vi.fn(async () => {}),
@@ -26,18 +28,27 @@ function makeGame(opts: {
   winner: Winner;
   gameType?: GameType;
   alive?: boolean;
+  decided?: boolean;
+  placement?: number;
+  elapsedSeconds?: number;
 }): GameView {
   const winUpdate = { winner: opts.winner, allPlayersStats: {} };
   return {
     myPlayer: () => ({
       isAlive: () => opts.alive ?? true,
       hasSpawned: () => true,
+      deathPosition: () => opts.placement ?? null,
       team: () => "Blue",
       clientID: () => "me",
     }),
     gameID: () => "AbCd1234",
+    ticks: () => 0,
     inSpawnPhase: () => false,
-    updatesSinceLastTick: () => ({ [GameUpdateType.Win]: [winUpdate] }),
+    isFullStateTick: () => false,
+    elapsedGameSeconds: () => opts.elapsedSeconds ?? 96.7,
+    updatesSinceLastTick: () => ({
+      [GameUpdateType.Win]: opts.decided === false ? [] : [winUpdate],
+    }),
     playerByClientID: () => undefined,
     config: () => ({
       isReplay: () => false,
@@ -152,17 +163,41 @@ describe("WinModal share replay", () => {
     expect(shareButton()).toBeNull();
   });
 
-  it("is hidden on the death screen before the game is decided", async () => {
-    modal = document.createElement("win-modal") as WinModal;
-    const game = makeGame({ winner: undefined, alive: false });
-    (game as { updatesSinceLastTick: () => object }).updatesSinceLastTick =
-      () => ({});
-    modal.game = game;
-    modal.eventBus = new EventBus();
-    document.body.appendChild(modal);
-    modal.tick();
-    await modal.updateComplete;
-    expect(modal.isVisible).toBe(true);
+  it("prioritizes Spectate on the compact result while the game is active", async () => {
+    const result = await setup(
+      makeGame({ winner: undefined, alive: false, decided: false }),
+    );
+    expect(result.isVisible).toBe(true);
     expect(shareButton()).toBeNull();
+    expect(result.querySelector("img")).toBeNull();
+    const spectate = result.querySelector<HTMLButtonElement>(
+      "[data-win-action='keep'].win-action-main",
+    );
+    expect(spectate?.textContent?.trim()).toBe("win_modal.spectate");
+    expect(document.activeElement).toBe(spectate);
+    spectate!.click();
+    await result.updateComplete;
+    expect(result.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("shows a late placement update with the original survival time", async () => {
+    const opts = {
+      winner: undefined,
+      alive: false,
+      decided: false,
+      elapsedSeconds: 96.7,
+      placement: undefined as number | undefined,
+    };
+    const result = await setup(makeGame(opts));
+    const placement = () => result.querySelector('[data-win-stat="placement"]');
+    expect(placement()).toBeNull();
+    opts.elapsedSeconds = 110;
+    opts.placement = 4;
+    result.tick();
+    await result.updateComplete;
+    expect(placement()?.textContent?.trim()).toBe("4");
+    expect(
+      result.querySelector('[data-win-stat="survival"]')?.textContent?.trim(),
+    ).toBe("96s");
   });
 });

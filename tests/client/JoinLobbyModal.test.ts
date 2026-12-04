@@ -424,3 +424,65 @@ describe("JoinLobbyModal checkActiveLobby resilience", () => {
     expect((modal as any).checkArchivedGame).toHaveBeenCalledWith("AbCd1234");
   });
 });
+
+describe("JoinLobbyModal bot match offer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function offer(modal: JoinLobbyModal, secondsRemaining: number | null) {
+    const container = document.createElement("div");
+    render((modal as any).renderBotOffer(secondsRemaining), container);
+    return container.querySelector("[data-bot-offer]");
+  }
+
+  function publicLobby(overrides: Record<string, unknown> = {}) {
+    vi.useFakeTimers();
+    const modal = new JoinLobbyModal();
+    (modal as any).startLobbyUpdates = vi.fn();
+    (modal as any).startTrackingLobby("g1");
+    (modal as any).isConnecting = false;
+    (modal as any).gameConfig = {
+      gameType: GameType.Public,
+      gameMap: GameMapType.World,
+      gameMapSize: "Normal",
+      ...overrides,
+    };
+    return modal;
+  }
+
+  it("appears only after the player has waited a while", () => {
+    const modal = publicLobby();
+    expect(offer(modal, null)).toBeNull();
+    vi.advanceTimersByTime(30_000);
+    expect(offer(modal, null)).not.toBeNull();
+    expect(offer(modal, 120)).not.toBeNull();
+  });
+
+  it("is not offered when the game starts soon", () => {
+    const modal = publicLobby();
+    vi.advanceTimersByTime(30_000);
+    expect(offer(modal, 20)).toBeNull();
+  });
+
+  it("is only for public lobbies on a stock map", () => {
+    for (const overrides of [
+      { gameType: GameType.Private },
+      { gameMap: "Custom" },
+    ]) {
+      const modal = publicLobby(overrides);
+      vi.advanceTimersByTime(30_000);
+      expect(offer(modal, null)).toBeNull();
+      vi.useRealTimers();
+    }
+  });
+
+  it("is withdrawn when the player leaves the lobby", () => {
+    const modal = publicLobby();
+    vi.advanceTimersByTime(30_000);
+    (modal as any).resetTrackingState();
+    (modal as any).isConnecting = false;
+    expect(offer(modal, null)).toBeNull();
+  });
+});

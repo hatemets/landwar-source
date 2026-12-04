@@ -45,15 +45,28 @@ export type AnalyticsEvent =
   | "invite_opened"
   | "match_ready"
   | "first_valid_action"
+  // Per player, in the game: the first spawn (auto true when we placed it),
+  // death, and leaving a running game while still alive.
+  | "player_spawned"
+  | "player_died"
+  | "match_quit"
   // Per player. The server sends match_started and match_ended, once per match.
   | "player_match_ended"
   | "rematch_started"
   | "replay_shared";
 
-/** Sends one event. A no-op off production and before initAnalytics. */
+/**
+ * Sends one event. A no-op off production and before initAnalytics. With
+ * `beacon`, the event goes out with sendBeacon, so it survives the page
+ * unloading (for events sent from pagehide).
+ */
 export function track(
   event: AnalyticsEvent,
   props?: Record<string, string | number | boolean>,
+  options?: { beacon?: boolean },
 ): void {
-  void posthog?.then((ph) => ph?.capture(event, props));
+  const captureOptions = options?.beacon
+    ? { transport: "sendBeacon" as const, send_instantly: true }
+    : undefined;
+  void posthog?.then((ph) => ph?.capture(event, props, captureOptions));
 }

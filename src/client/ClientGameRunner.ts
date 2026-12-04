@@ -43,7 +43,12 @@ import {
 } from "../client/Utils";
 import { rememberAdmitted } from "./AdmittedLobbies";
 import { track } from "./Analytics";
-import { AUTO_SPAWN_AT, isNewPlayer, pickSpawnTile } from "./AutoSpawn";
+import {
+  AUTO_SPAWN_AT,
+  AUTO_SPAWN_SOLO_TICKS,
+  isNewPlayer,
+  pickSpawnTile,
+} from "./AutoSpawn";
 import { MapLayerController } from "./controllers/MapLayerController";
 import { GameHealth } from "./GameHealth";
 import {
@@ -1174,6 +1179,10 @@ export class ClientGameRunner {
   private autoSpawnSentAt = 0;
   // True while the auto spawn emits its own SendSpawnIntentEvent.
   private sendingAutoSpawn = false;
+  // Analytics: one player_spawned and one match_quit per game. A game resumed
+  // from a snapshot had its spawn counted before the reload.
+  private spawnTracked = false;
+  private quitTracked = false;
   private healthIndicators: GameHealthIndicators | null = null;
 
   private updateHealth = (): void => {
@@ -1216,6 +1225,7 @@ export class ClientGameRunner {
   ) {
     this.lastMessageTime = Date.now();
     this.turnsSeen = resumeTick;
+    this.spawnTracked = resumeTick > 0;
   }
 
   /**
@@ -1262,6 +1272,7 @@ export class ClientGameRunner {
     document.body.append(this.healthIndicators);
     this.healthTimer = setInterval(this.updateHealth, 250);
     document.addEventListener("visibilitychange", this.updateHealth);
+    window.addEventListener("pagehide", this.onPageHide);
     this.updateHealth();
     this.connectionCheckTimeout = setTimeout(() => {
       this.connectionCheckTimeout = null;
@@ -1327,6 +1338,8 @@ export class ClientGameRunner {
       this.webglBuilder?.update(this.gameView);
       this.renderer.tick();
       this.updateTabAttention();
+      // Before updateAutoSpawn, which moves "placed" on to "done".
+      this.trackSpawn();
       this.updateAutoSpawn();
 
       // Emit tick metrics event for performance overlay
@@ -1545,8 +1558,10 @@ export class ClientGameRunner {
   }
 
   // A new player who has not clicked a start position gets one near the end
-  // of the spawn phase, and can still click to move it. Singleplayer waits
-  // for the click, and random spawn places everyone already.
+  // of the spawn phase, and can still click to move it. Singleplayer has no
+  // spawn timer (the game starts at the player's spawn), so there the spawn
+  // comes after AUTO_SPAWN_SOLO_TICKS and starts the game. Random spawn
+  // places everyone already.
   private updateAutoSpawn(): void {
     const me = this.gameView.myPlayer();
     if (this.autoSpawn === "placed" && me?.hasSpawned()) {
@@ -1560,14 +1575,16 @@ export class ClientGameRunner {
     ) {
       this.autoSpawn = "waiting";
     }
-    if (this.autoSpawn !== "waiting") return;
+    if (this.autoSpawn !== "waiting" || !this.gameView.inSpawnPhase()) return;
     const config = this.gameView.config();
+    const solo = config.gameConfig().gameType === GameType.Singleplayer;
+    const autoSpawnTick = solo
+      ? AUTO_SPAWN_SOLO_TICKS
+      : config.numSpawnPhaseTurns() * AUTO_SPAWN_AT;
     if (
-      !this.gameView.inSpawnPhase() ||
-      this.gameView.ticks() < config.numSpawnPhaseTurns() * AUTO_SPAWN_AT ||
+      this.gameView.ticks() < autoSpawnTick ||
       this.gameView.isCatchingUp() ||
       this.clientID === undefined ||
-      config.gameConfig().gameType === GameType.Singleplayer ||
       config.isRandomSpawn() ||
       config.isReplay() ||
       config.isIntentionalSpectator() ||
@@ -1593,12 +1610,57 @@ export class ClientGameRunner {
     const firstTry = this.autoSpawnSentAt === 0;
     this.autoSpawn = "placed";
     this.autoSpawnSentAt = this.gameView.ticks();
-    if (firstTry) showToast(translateText("landwar_ui.auto_spawned"), "green");
+    if (firstTry) {
+      showToast(
+        translateText(
+          solo ? "landwar_ui.auto_spawned_solo" : "landwar_ui.auto_spawned",
+        ),
+        "green",
+      );
+    }
   }
+
+  private analyticsProps(): Record<string, string | number | boolean> {
+    const config = this.gameView.config().gameConfig();
+    return {
+      game_type: config.gameType,
+      ranked: config.rankedType !== undefined,
+      // Game ticks are 100 ms.
+      seconds: Math.round(this.gameView.ticks() / 10),
+    };
+  }
+
+  private trackSpawn(): void {
+    if (this.spawnTracked || this.gameView.config().isReplay()) return;
+    if (!this.gameView.myPlayer()?.hasSpawned()) return;
+    this.spawnTracked = true;
+    track("player_spawned", {
+      ...this.analyticsProps(),
+      auto: this.autoSpawn === "placed",
+      random_spawn: this.gameView.config().isRandomSpawn(),
+    });
+  }
+
+  // Leaving a running game while alive: closing the tab, Exit, or a reload.
+  private trackQuit(beacon: boolean): void {
+    if (this.quitTracked || !this.isActive) return;
+    if (this.gameView.config().isReplay() || this.gameView.gameOver()) return;
+    if (!this.gameView.myPlayer()?.isAlive()) return;
+    this.quitTracked = true;
+    track(
+      "match_quit",
+      { ...this.analyticsProps(), spawn_phase: this.gameView.inSpawnPhase() },
+      { beacon },
+    );
+  }
+
+  private onPageHide = (): void => this.trackQuit(true);
 
   // releaseTabAttention is false when disposing a runner for a lobby that was
   // already left: its flash (if any) isn't this runner's to clear anymore.
   public stop(releaseTabAttention: boolean = true) {
+    this.trackQuit(false);
+    window.removeEventListener("pagehide", this.onPageHide);
     this.isStopped = true;
     if (releaseTabAttention) {
       tabAttention.release();

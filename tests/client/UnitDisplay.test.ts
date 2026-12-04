@@ -174,7 +174,9 @@ describe("mobile UnitDisplay layout", () => {
     const { display } = makeDisplay();
     try {
       await display.updateComplete;
-      const cityButton = display.querySelector(".unit-display-grid > * > div");
+      const cityButton = display.querySelector(
+        ".unit-display-grid > * > button",
+      );
       const classes = [...(cityButton?.classList ?? [])];
 
       expect(classes.some((c) => c.startsWith("hover:"))).toBe(false);
@@ -182,6 +184,33 @@ describe("mobile UnitDisplay layout", () => {
         true,
       );
     } finally {
+      display.remove();
+    }
+  });
+
+  test("a focused build button keeps activation away from the map", async () => {
+    const { display, inputHandler } = makeDisplay();
+    const mapKeydown = vi.fn();
+    window.addEventListener("keydown", mapKeydown);
+    try {
+      await display.updateComplete;
+      const button = display.querySelector<HTMLButtonElement>(
+        '[data-unit="city"] button',
+      )!;
+      button.focus();
+      expect(document.activeElement).toBe(button);
+
+      button.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+      expect(mapKeydown).not.toHaveBeenCalled();
+      button.click();
+      expect(inputHandler.setGhostStructure).toHaveBeenCalledWith(
+        UnitType.City,
+        "GUIclick",
+      );
+    } finally {
+      window.removeEventListener("keydown", mapKeydown);
       display.remove();
     }
   });
@@ -255,7 +284,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchend", 42);
         cityItem
-          .querySelector("div > div")
+          .querySelector("button")
           ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         expect(inputHandler.setGhostStructure).not.toHaveBeenCalled();
       } finally {
@@ -296,7 +325,7 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         cityItem
-          .querySelector("div > div")
+          .querySelector("button")
           ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
         expect(inputHandler.setGhostStructure).toHaveBeenCalledWith(
@@ -324,7 +353,7 @@ describe("mobile UnitDisplay layout", () => {
         await display.updateComplete;
         const cityItem = display.querySelector(".unit-display-grid")
           ?.firstElementChild as HTMLElement;
-        const button = cityItem.querySelector("div > div") as HTMLElement;
+        const button = cityItem.querySelector("button") as HTMLElement;
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -367,7 +396,7 @@ describe("mobile UnitDisplay layout", () => {
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
       await display.updateComplete;
       const item = display.querySelectorAll(".unit-display-grid > *")[6];
-      const button = item.querySelector("div > div") as HTMLElement;
+      const button = item.querySelector("button") as HTMLElement;
 
       const tap = () =>
         button.dispatchEvent(
@@ -404,7 +433,7 @@ describe("mobile UnitDisplay layout", () => {
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
       await display.updateComplete;
       const button = display.querySelectorAll(
-        ".unit-display-grid > * > div > div",
+        ".unit-display-grid > * > button",
       )[0] as HTMLElement;
 
       button.dispatchEvent(
@@ -448,7 +477,7 @@ describe("mobile UnitDisplay layout", () => {
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
       await display.updateComplete;
       const button = display.querySelector(
-        ".unit-display-grid [role=button]",
+        ".unit-display-grid button",
       ) as HTMLElement;
 
       button.dispatchEvent(
@@ -481,7 +510,7 @@ describe("mobile UnitDisplay layout", () => {
       );
       await display.updateComplete;
       const button = display.querySelector(
-        ".unit-display-grid > * > div > div",
+        ".unit-display-grid > * > button",
       ) as HTMLElement;
       const click = new MouseEvent("click", { bubbles: true });
       Object.defineProperty(click, FORWARDED_TOUCH_CLICK, { value: true });
@@ -592,7 +621,7 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         cityItem
-          .querySelector("div > div")
+          .querySelector("button")
           ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
         expect(inputHandler.setGhostStructure).toHaveBeenCalledWith(
@@ -838,7 +867,7 @@ describe("mobile UnitDisplay layout", () => {
         await display.updateComplete;
         const cityItem = display.querySelector(".unit-display-grid")
           ?.firstElementChild as HTMLElement;
-        const button = cityItem.querySelector("div > div") as HTMLElement;
+        const button = cityItem.querySelector("button") as HTMLElement;
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -880,7 +909,7 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
-  test("touch tap on an unbuildable button preserves the selected ghost highlight", async () => {
+  test("touch tap on an unbuildable button shows the reason and preserves the selected ghost highlight", async () => {
     const { display, inputHandler, eventBus } = makeDisplay(
       UnitType.SAMLauncher,
     );
@@ -893,7 +922,7 @@ describe("mobile UnitDisplay layout", () => {
       await display.updateComplete;
       const cityItem = display.querySelector(".unit-display-grid")
         ?.firstElementChild as HTMLElement;
-      const button = cityItem.querySelector("div > div") as HTMLElement;
+      const button = cityItem.querySelector("button") as HTMLElement;
       button.dispatchEvent(
         new PointerEvent("pointerenter", {
           pointerId: 1,
@@ -926,6 +955,10 @@ describe("mobile UnitDisplay layout", () => {
         }),
       );
 
+      await display.updateComplete;
+      expect(display.querySelector('[role="tooltip"]')?.textContent).toContain(
+        "build_menu.not_enough_money",
+      );
       expect(inputHandler.setGhostStructure).not.toHaveBeenCalled();
       expect(emitted[0]?.structureTypes).toEqual([UnitType.City]);
       expect(emitted[emitted.length - 1]?.structureTypes).toEqual([
@@ -1236,7 +1269,7 @@ describe("dragging a build button onto the map", () => {
       // The release's click (if the browser makes one) must not toggle the
       // unit off again.
       cityItem
-        .querySelector("div > div")
+        .querySelector("button")
         ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       expect(inputHandler.setGhostStructure).toHaveBeenCalledTimes(1);
     } finally {
@@ -1432,7 +1465,7 @@ describe("UnitDisplay tiles", () => {
     try {
       await display.updateComplete;
 
-      const tiles = display.querySelectorAll('[role="button"]');
+      const tiles = display.querySelectorAll("button");
       expect(tiles).toHaveLength(BuildMenus.types.length);
       // The label replaces the tile's own text, so it carries the count.
       expect(tiles[0].getAttribute("aria-label")).toBe("unit_type.city, 0");
@@ -1458,11 +1491,9 @@ describe("UnitDisplay tiles", () => {
       await display.updateComplete;
 
       const city = display.querySelector<HTMLElement>(
-        '[data-unit="city"] > [role="button"]',
+        '[data-unit="city"] > button',
       );
-      const factory = display.querySelector(
-        '[data-unit="factory"] > [role="button"]',
-      );
+      const factory = display.querySelector('[data-unit="factory"] > button');
       expect(city?.getAttribute("aria-disabled")).toBe("true");
       expect(factory?.getAttribute("aria-disabled")).toBe("false");
 
@@ -1526,7 +1557,7 @@ describe("UnitDisplay tiles", () => {
       ];
       expect(items).toHaveLength(BuildMenus.types.length - 1);
       for (const item of items) {
-        expect(item.firstElementChild?.getAttribute("role")).toBe("button");
+        expect(item.firstElementChild?.tagName).toBe("BUTTON");
       }
     } finally {
       display.remove();
@@ -1552,9 +1583,7 @@ describe("why a unit cannot be built", () => {
   }
 
   const tile = (display: UnitDisplay, unit: string) =>
-    display.querySelector<HTMLElement>(
-      `[data-unit="${unit}"] > [role="button"]`,
-    );
+    display.querySelector<HTMLElement>(`[data-unit="${unit}"] > button`);
 
   test("canBuild is true exactly when the unit is ready, and answers as before", () => {
     const { display } = makeDisplay(null, [UnitType.Factory]);

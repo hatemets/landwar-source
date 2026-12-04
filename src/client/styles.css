@@ -24,12 +24,16 @@
 
 @theme {
   --default-ring-width: 3px;
-  --default-ring-color: var(--color-malibu-blue);
-  /* Type: one sans family for menus, HUD and gameplay. */
-  --font-sans:
-    "Google Sans Flex", "Google Sans", Inter, Roboto, -apple-system,
-    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --default-ring-color: var(--color-atlas-amber);
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: var(--font-sans);
+
+  --color-atlas-ink: #191b1d;
+  --color-atlas-panel: #24272a;
+  --color-atlas-raised: #303336;
+  --color-atlas-paper: #f2eee5;
+  --color-atlas-amber: #e4b46a;
+  --color-atlas-amber-hover: #f0c684;
 
   /* Design system scale (docs/Design.md). Tailwind's own names are remapped
      so every existing class lands on a step of the scale. */
@@ -76,8 +80,7 @@
   --text-shadow-md: none;
   --text-shadow-lg: none;
 
-  /* Primary accent and its hover state. Matches --field-accent in
-     styles/menu-experience.css. */
+  /* Legacy blue controls and indicators. Atlas actions pair amber with ink. */
   --color-malibu-blue: #4b8bf5;
   --color-aquarius: #5e98f7;
   --color-dawn-blue: #cccccc;
@@ -246,6 +249,11 @@ body {
 body.in-game {
   height: 100%;
   overflow: hidden;
+}
+
+/* Keep the offscreen mobile menu out of keyboard navigation when closed. */
+#sidebar-menu:not(.open) {
+  visibility: hidden;
 }
 
 /* An inline page (store, settings, leaderboard, ...) is a modal rendered in

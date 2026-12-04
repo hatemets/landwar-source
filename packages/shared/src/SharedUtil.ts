@@ -9,6 +9,7 @@ import { maps } from "@openfront/engine-api/game/Maps.gen";
 import {
   GameConfig,
   GameID,
+  GameStartInfo,
   Player,
   ScenarioStart,
   Tribe,
@@ -86,6 +87,7 @@ function simulatedPlayers<P extends Player>(
 function withRecordedTeams(
   config: GameConfig,
   players: PlayerRecord[],
+  fillerCount: number,
 ): PlayerRecord[] {
   if (config.gameMode !== GameMode.Team) {
     return players;
@@ -112,7 +114,8 @@ function withRecordedTeams(
     teams = humanTeams(
       humans,
       config.playerTeams ?? 0,
-      nationCountForGame(config, map.defaultNationCount, humans.length),
+      nationCountForGame(config, map.defaultNationCount, humans.length) +
+        fillerCount,
     );
   } catch {
     return players;
@@ -151,6 +154,7 @@ export function createPartialGameRecord(
   // A game started from a scenario bundle: which version, and the nation
   // each player took. Its config's map is Custom.
   scenario?: ScenarioStart,
+  fillers?: GameStartInfo["fillers"],
 ): PartialGameRecord {
   const duration = Math.floor((end - start) / 1000);
   const num_turns = allTurns.length;
@@ -172,7 +176,7 @@ export function createPartialGameRecord(
       visibleAt,
       lobbyFillTime,
       config,
-      players: withRecordedTeams(config, players),
+      players: withRecordedTeams(config, players, fillers?.length ?? 0),
       start,
       end,
       duration,
@@ -183,6 +187,7 @@ export function createPartialGameRecord(
       publicGameType,
       statsAgreed,
       scenario,
+      ...(fillers?.length ? { fillers } : {}),
     },
     version: "v0.0.2",
     turns,

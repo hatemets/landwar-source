@@ -67,7 +67,6 @@
     "no_account": "No account yet?"
   },
   "ban_notice": {
-    "appeal_prompt": "Think this is a mistake or want to appeal?",
     "category": {
       "cheating": "Cheating or unauthorised software",
       "child_safety": "Child-safety violation",
@@ -82,7 +81,6 @@
       "rank_manipulation": "Rank or rating manipulation",
       "teaming": "Teaming or collusion"
     },
-    "contact_discord": "Contact us on Discord",
     "expires_label": "Expires",
     "expires_never": "Never",
     "reason_label": "Reason",
@@ -113,7 +111,8 @@
     "max_warships": "Max warships",
     "max_warships_desc": "Spend all gold on warships. They leave the port nearest the middle of the screen.",
     "no_port": "No finished port to launch from",
-    "not_enough_gold": "Not enough gold"
+    "not_enough_gold": "Not enough gold",
+    "title": "Bulk buy"
   },
   "change_username_modal": {
     "title": "Change Username",
@@ -685,7 +684,7 @@
     "tab_all": "All",
     "team_count": "Number of teams",
     "team_size": "Team size",
-    "title": "Detailed View"
+    "title": "Browse matches"
   },
   "difficulty": {
     "difficulty": "Nation difficulty",
@@ -1224,10 +1223,14 @@
     "advanced_settings": "Advanced settings",
     "all_units_available": "All available",
     "auto_spawned": "We chose your start position. Click land to move it.",
+    "auto_spawned_solo": "We chose your start position.",
     "blank_default": "Leave a field blank to use the default. Enter a valid value to apply a modifier.",
-    "clear_region_filter": "Show lobbies from every region",
+    "clear_region_filter": "All regions",
+    "filter_region": "Filter by map region",
     "multiplayer_unavailable": "Multiplayer is unavailable. You can still play solo.",
-    "no_lobbies_hint": "Start a solo game, or create a lobby for friends.",
+    "no_lobbies_hint": "Practice solo or create a lobby for friends.",
+    "play_description": "Real-time strategy for territory and alliances.",
+    "practice": "Practice",
     "units_disabled": "{count} disabled",
     "valid_min": "Enter a value of {min} or more.",
     "valid_number": "Enter a valid number.",
@@ -1310,7 +1313,7 @@
     "create": "Create Lobby",
     "discord_avatar_alt": "Discord profile avatar",
     "inventory": "Inventory",
-    "join": "Join Lobby",
+    "join": "Join by code",
     "leaderboard": "Leaderboard",
     "login_discord": "Continue with Discord",
     "login_google": "Continue with Google",
@@ -1324,7 +1327,7 @@
     "solo": "Solo",
     "source_code": "Source code (AGPL-3.0)",
     "store": "Store",
-    "title": "Kleopolis",
+    "title": "Kleopolis: Free Real-Time Strategy Game in Your Browser",
     "user_avatar_alt": "{username}'s avatar"
   },
   "map": {
@@ -1716,6 +1719,8 @@
     "break_sams": "Break SAMs",
     "break_sams_off": "Off",
     "break_sams_on": "On: nuke sends cover every SAM missile on the path",
+    "break_sams_toast_off": "Break SAMs: Off",
+    "break_sams_toast_on": "Break SAMs: On",
     "chat": "Chat",
     "cooldown": "{action} (on cooldown)",
     "cosmetic_get_label": "{name} (Get it in the store)",
@@ -1851,12 +1856,12 @@
   },
   "private_lobby": {
     "disabled_units": "Disabled Units",
-    "enter_id": "Enter Lobby ID",
+    "enter_id": "Lobby code",
     "error": "An error occurred. Please try again or contact support.",
     "game_length": "Game length",
     "host_cheats": "Host Cheats",
     "join_lobby": "Join Lobby",
-    "joined_waiting": "Lobby joined! Waiting for host to start...",
+    "joined_waiting": "Waiting for host",
     "listing_failed": "Failed to update the lobby listing. Please try again.",
     "listing_full": "The public lobby list is full. Please try again later.",
     "listing_host_cheats_enabled": "Disable host cheats to list your lobby publicly.",
@@ -1871,7 +1876,7 @@
     "spectate": "Spectate",
     "spectating": "Spectating! Loading the game...",
     "starting_gold": "Starting Gold",
-    "title": "Join Lobby",
+    "title": "Join by code",
     "version_mismatch": "This game was created with a different version. Cannot join."
   },
   "public_game_modifier": {
@@ -1906,6 +1911,8 @@
     "water_nukes_desc": "Nukes turn the land they hit into water."
   },
   "public_lobby": {
+    "bot_offer": "Few players are online. Play a solo game against nations now? You will leave this lobby.",
+    "bot_offer_button": "Play vs nations",
     "connecting": "Connecting to lobby...",
     "custom": "Custom",
     "custom_default_settings": "Standard settings",
@@ -1925,8 +1932,8 @@
     "teams": "{num} teams",
     "teams_hvn": "Humans vs Nations",
     "teams_hvn_detailed": "{num} Humans vs {num} Nations",
-    "title": "Waiting for Game Start...",
-    "upcoming": "Upcoming",
+    "title": "Match lobby",
+    "upcoming": "Upcoming matches",
     "waiting_for_players": "Waiting for players"
   },
   "radial_menu": {
@@ -1992,19 +1999,6 @@
     "unavailable_unreachable": "The game could not be downloaded. Check your connection and try again.",
     "unverified": "This game's record has no checks, so this replay couldn't be verified against the game that was played.",
     "watch_classic": "Watch the old replay instead"
-  },
-  "saved_games": {
-    "save_desc": "Save this game to your account to continue it later",
-    "save_label": "Save game",
-    "save_status": {
-      "limit": "You've reached the saved game limit. Delete one from the Solo menu first.",
-      "not_found": "Couldn't save the game. Try again.",
-      "rejected": "This game couldn't be saved.",
-      "request_failed": "Couldn't save the game. Try again.",
-      "saved": "Saved. Find it in the Solo menu.",
-      "saving": "Saving…",
-      "unauthorized": "Sign in to save games."
-    }
   },
   "scenario_editor": {
     "add_nation": "Add nation",

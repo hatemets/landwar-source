@@ -47,6 +47,7 @@ import {
 } from "../Transport";
 import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
+import { showToast, translateText } from "../Utils";
 import { GameView } from "../view";
 import {
   breakSamsSizing,
@@ -1260,6 +1261,12 @@ export class BuildPreviewController implements Controller {
         const sizing = this.breakSamsFor(unit, targetTile);
         if (sizing !== null && !sizing.canBreak) {
           // Not enough loaded silos or gold to break these SAMs.
+          showToast(
+            translateText("radial_menu.break_sams_unavailable", {
+              sams: sizing.interceptions.toString(),
+            }),
+            "red",
+          );
           if (endsPlacement) this.removeGhostStructure();
           return;
         }

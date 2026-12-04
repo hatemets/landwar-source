@@ -27,6 +27,7 @@ import { UIState } from "../../UIState";
 import { UserSettings } from "../../UserSettings";
 import { resolveKeybindLabel, translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { keepPressKeysFromGame } from "../HudKeys";
 
 /** Why a unit can or cannot be picked: no gold for it, or something it needs is missing. */
 type BuildState = "ready" | "poor" | "locked";
@@ -38,51 +39,44 @@ interface BuildNeeds {
   hasPort: boolean;
 }
 
-// Look. Sizes, colours, radii and spacing of each part live here, so a
-// change of look is one edit. The templates below only hold structure.
-// The border is a real one: the tutorial highlight in styles.css recolours it.
-// From lg a tile is at least 44px wide, so the row does not shift when a
-// count goes from 9 to 10, and wider when its count needs it (1.19K), so the
-// count never spills over the tiles beside it.
-// The column's scroller gets 100dvh - 5.5rem and ten tiles need ten heights
-// plus nine 2px gaps (1.125rem), so on short screens the tiles shrink, down
-// to 36px, instead of scrolling. From 586px tall they stay 48px.
+type UnitDetails = {
+  unitType: PlayerBuildableUnitType;
+  structureKey: string;
+  hotkey: string;
+  element: HTMLElement;
+};
+
+// Keep a real border for the tutorial's highlight. On short portrait screens
+// the eleven tiles shrink to keep more of them in view.
 const TILE =
-  "relative flex w-full items-center justify-center rounded-sm border text-white cursor-pointer transition-colors h-6.5 lg:min-w-11 max-lg:landscape:h-7.5 side-bar:h-[clamp(2.25rem,calc((100dvh/var(--hud-zoom,1)-6.625rem)/10),3rem)] side-bar:min-w-6.5";
-// The armed unit (picked, waiting for a spot on the map) is filled blue.
+  "relative flex w-full items-center justify-center rounded-sm border cursor-pointer h-8 lg:min-w-10 lg:px-0.5 side-bar:h-[clamp(2rem,calc((100dvh/var(--hud-zoom,1)-6.75rem)/11),2.75rem)] side-bar:min-w-9 focus-visible:outline-2 focus-visible:-outline-offset-2 motion-safe:transition-colors";
 const TILE_SELECTION = {
-  idle: "border-white/15 pointer-fine:hover:bg-white/10 active:bg-white/15",
+  idle: "border-transparent bg-atlas-ink text-atlas-paper focus-visible:outline-atlas-paper pointer-fine:hover:bg-atlas-raised active:bg-atlas-raised",
   selected:
-    "border-aquarius bg-malibu-blue/25 pointer-fine:hover:bg-malibu-blue/35",
+    "border-atlas-amber bg-atlas-amber text-atlas-ink focus-visible:outline-atlas-ink pointer-fine:hover:bg-atlas-amber-hover",
 } as const;
-// A unit you cannot build dims its icon and count but keeps its tile's edge,
-// so at the start of a game the bar does not look switched off.
-// A locked one (no silo for a bomb, no port for a warship) dims further.
 const ICON_STATE: Record<BuildState, string> = {
   ready: "",
-  poor: "opacity-50",
-  locked: "opacity-30",
+  poor: "opacity-75",
+  locked: "opacity-55",
 };
-// In place of the count from lg; below lg, where no count is shown, a badge
-// in the tile's bottom end corner. The lock is narrower than it is tall, so
-// end-px leaves as much room beside it as below it.
-const LOCK = "absolute bottom-0.5 end-px text-white/60 lg:static lg:ms-0.5";
+const BADGE = "absolute end-0.5 bottom-0.5";
 const REASON_STATE: Record<Exclude<BuildState, "ready">, string> = {
-  poor: "text-red-400",
-  locked: "text-white/55",
+  poor: "text-orange-300",
+  locked: "text-atlas-paper/80",
 };
-// The price in the details turns red with the reason when you cannot afford
+// The price in the details takes the warning colour when you cannot afford
 // the unit.
 const DETAILS_PRICE: Record<BuildState, string> = {
-  ready: "text-cyber-yellow",
-  poor: "text-red-400",
-  locked: "text-cyber-yellow",
+  ready: "text-atlas-amber",
+  poor: "text-orange-300",
+  locked: "text-atlas-amber",
 };
 // In the corner, out of the tile's flow, so it does not push the icon aside.
 const HOTKEY =
-  "absolute top-0.5 start-0.5 max-w-full truncate text-[10px] leading-none text-white/45";
+  "absolute top-0.5 start-0.5 max-w-full truncate text-[9px] leading-none opacity-75";
 const COUNT = "hidden lg:inline text-xs leading-none tabular-nums hud-caps";
-const COUNT_EMPTY = "text-white/45";
+const COUNT_EMPTY = "opacity-70";
 
 /** How long a build button has to be held before it shows its details (cost etc.) */
 const PEEK_HOLD_MS = 450;
@@ -113,23 +107,14 @@ export class UnitDisplay extends LitElement implements Controller {
   private allDisabled = false;
   private enabledUnitCount = 0;
   private tutorialMode = false;
-  private _hoveredUnitTooltip: {
-    unitType: PlayerBuildableUnitType;
-    structureKey: string;
-    hotkey: string;
-    element: HTMLElement;
-  } | null = null;
+  private _hoveredUnitTooltip: UnitDetails | null = null;
+  private _focusedUnitTooltip: UnitDetails | null = null;
   /**
    * The unit the player is holding down. A touch device has no hover, so a
    * press-and-hold is how the cost and description are read before the unit
    * is picked.
    */
-  private _peekedUnitTooltip: {
-    unitType: PlayerBuildableUnitType;
-    structureKey: string;
-    hotkey: string; //touch device may still have a keyboard
-    element: HTMLElement;
-  } | null = null;
+  private _peekedUnitTooltip: UnitDetails | null = null;
   private peekTimer: ReturnType<typeof setTimeout> | null = null;
   private peekGraceTimer: ReturnType<typeof setTimeout> | null = null;
   private suppressNextClick = false;
@@ -227,6 +212,8 @@ export class UnitDisplay extends LitElement implements Controller {
       true,
     );
     this.dismissPeek();
+    this._hoveredUnitTooltip = null;
+    this._focusedUnitTooltip = null;
     this.placeDrag = null;
     this.activeTouchIdentifiers.clear();
     this.suppressNextClick = false;
@@ -677,7 +664,7 @@ export class UnitDisplay extends LitElement implements Controller {
     // right edge of the screen, where index.html fixes the host.
     return html`
       <div
-        class="unit-display-root relative p-1 w-full lg:px-2 lg:pb-2 lg:pt-0 side-bar:p-0.5 side-bar:w-auto side-bar:rounded-l-lg side-bar:hud-panel
+        class="unit-display-root relative w-full px-2 pb-1.5 pt-0.5 side-bar:w-auto side-bar:rounded-l-md side-bar:bg-atlas-panel side-bar:p-1
           ${this.moreActionsStart ? "unit-display-more-start" : ""}
           ${this.moreActionsEnd ? "unit-display-more-end" : ""}"
         data-radial-click-through
@@ -688,7 +675,9 @@ export class UnitDisplay extends LitElement implements Controller {
           @scroll=${this.onScroll}
         >
           <div
-            class="unit-display-grid grid gap-0.5 lg:gap-1 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
+            class="unit-display-grid grid gap-0.5 lg:gap-0.75 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
+            role="group"
+            aria-label=${translateText("user_setting.build_controls")}
           >
             ${this.renderUnitItem(
               "city",
@@ -821,19 +810,19 @@ export class UnitDisplay extends LitElement implements Controller {
       .replace("Digit", "")
       .replace("Key", "")
       .toUpperCase();
+    const detailsFor = (event: Event): UnitDetails => ({
+      unitType,
+      structureKey,
+      hotkey,
+      element: event.currentTarget as HTMLElement,
+    });
 
     return html`
       <div
         class="flex flex-col items-center relative"
         data-unit=${structureKey}
         @mouseenter=${(event: MouseEvent) => {
-          const item = event.currentTarget as HTMLElement;
-          this._hoveredUnitTooltip = {
-            unitType,
-            structureKey,
-            hotkey,
-            element: item,
-          };
+          this._hoveredUnitTooltip = detailsFor(event);
           this.requestUpdate();
         }}
         @mouseleave=${() => {
@@ -845,17 +834,36 @@ export class UnitDisplay extends LitElement implements Controller {
           this.armPlaceDrag(event, unitType);
         }}
       >
-        <div
+        <button
+          type="button"
           class="${TILE} ${TILE_SELECTION[selected ? "selected" : "idle"]} ${
             highlighted ? "tutorial-highlight" : ""
           }"
-          role="button"
           aria-label=${label}
+          aria-describedby=${
+            !this._peekedUnitTooltip &&
+            this._focusedUnitTooltip?.unitType === unitType
+              ? "build-unit-tooltip"
+              : nothing
+          }
           aria-pressed=${selected}
           aria-disabled=${!selected && state !== "ready"}
           data-build-state=${state}
-          @click=${(event: Event) =>
-            this.onUnitClick(event, unitType, selected)}
+          @click=${(event: MouseEvent) =>
+            this.onUnitClick(event, detailsFor(event), selected)}
+          @focus=${(event: FocusEvent) => {
+            const details = detailsFor(event);
+            if (details.element.matches(":focus-visible")) {
+              this._focusedUnitTooltip = details;
+              this.requestUpdate();
+            }
+          }}
+          @blur=${() => {
+            this._focusedUnitTooltip = null;
+            this.requestUpdate();
+          }}
+          @keydown=${keepPressKeysFromGame}
+          @keyup=${keepPressKeysFromGame}
           @pointerenter=${(event: PointerEvent) =>
             this.onUnitPointerEnter(event, unitType)}
           @pointerleave=${(event: PointerEvent) =>
@@ -863,12 +871,18 @@ export class UnitDisplay extends LitElement implements Controller {
         >
           ${
             hotkey
-              ? html`<div class="unit-display-hotkey ${HOTKEY}">
+              ? html`<span
+                  aria-hidden="true"
+                  class="unit-display-hotkey ${HOTKEY}"
+                >
                   ${displayHotkey}
-                </div>`
+                </span>`
               : nothing
           }
-          <div class="flex items-center gap-0.5 ${ICON_STATE[state]}">
+          <span
+            aria-hidden="true"
+            class="flex items-center gap-0.5 ${selected ? "" : ICON_STATE[state]}"
+          >
             <of-icon
               name=${icon}
               size="20"
@@ -883,31 +897,47 @@ export class UnitDisplay extends LitElement implements Controller {
                   >`
                 : null
             }
-          </div>
+          </span>
           ${
-            state === "locked"
+            selected
               ? html`<of-icon
-                  name="lock"
-                  size="10"
-                  data-unit-lock
-                  class=${LOCK}
+                  name="check"
+                  size="9"
+                  class=${BADGE}
+                  aria-hidden="true"
                 ></of-icon>`
-              : nothing
+              : state === "locked"
+                ? html`<of-icon
+                    name="lock"
+                    size="10"
+                    data-unit-lock
+                    aria-hidden="true"
+                    class=${BADGE}
+                  ></of-icon>`
+                : state === "poor"
+                  ? html`<of-icon
+                      name="warning"
+                      size="9"
+                      class="${BADGE} text-orange-300"
+                      aria-hidden="true"
+                    ></of-icon>`
+                  : nothing
           }
-        </div>
+        </button>
       </div>
     `;
   }
 
   private onUnitClick(
-    event: Event,
-    unitType: PlayerBuildableUnitType,
+    event: MouseEvent,
+    details: UnitDetails,
     selected: boolean,
   ) {
-    const item = (event.currentTarget as HTMLElement).closest(
-      ".unit-display-grid > div",
-    );
+    const { element, unitType } = details;
+    const item = element.closest(".unit-display-grid > div");
     const fromTouch = this.isTouchClick(event, item);
+    // Pointer users can still press Enter to confirm a ghost on the map.
+    if (fromTouch || event.detail > 0) element.blur();
     // A press that turned into a peek shows the details instead of
     // selecting the unit
     if (this.suppressNextClick || this.suppressReleaseClick) {
@@ -926,7 +956,10 @@ export class UnitDisplay extends LitElement implements Controller {
         );
       }
     } else if (fromTouch) {
-      // A tap has no hover to fall back to: show the selected unit's.
+      this.dismissPeek();
+      this._peekedUnitTooltip = details;
+      this.peekGraceTimer = setTimeout(() => this.dismissPeek(), PEEK_GRACE_MS);
+      // Restore the existing selection's map highlight if the tap failed.
       const selectedGhost = this.uiState.ghostStructure;
       this.eventBus?.emit(
         new ToggleStructureEvent(
@@ -956,7 +989,8 @@ export class UnitDisplay extends LitElement implements Controller {
     // A peek wins over a hover: it is the one the player asked for by
     // holding the button.
     const peek = this._peekedUnitTooltip;
-    const tooltip = peek ?? this._hoveredUnitTooltip;
+    const focused = this._focusedUnitTooltip;
+    const tooltip = peek ?? focused ?? this._hoveredUnitTooltip;
     if (!tooltip) return nothing;
     // The item can go away (a unit gets disabled) while it is hovered.
     if (!tooltip.element.isConnected) return nothing;
@@ -997,21 +1031,21 @@ export class UnitDisplay extends LitElement implements Controller {
 
     return html`
       <div
-        class="unit-display-tooltip ${peek ? "block" : "hidden pointer-fine:block"} absolute ${placement} text-white/70 text-center w-max break-words text-xs hud-modal rounded-md p-2 z-[100] pointer-events-none"
+        id="build-unit-tooltip"
+        role="tooltip"
+        class="unit-display-tooltip ${peek || focused ? "block" : "hidden pointer-fine:block"} absolute ${placement} text-atlas-paper/80 text-start w-max break-words text-xs bg-atlas-ink border border-atlas-paper/20 rounded-md p-2.5 z-[100] pointer-events-none"
         style=${`left: ${left}px; top: ${top}px;`}
       >
-        <div class="font-bold text-sm text-white mb-1">
+        <div class="font-semibold text-sm text-atlas-paper mb-1">
           ${translateText("unit_type." + tooltip.structureKey)}${
             tooltip.hotkey ? ` [${displayHotkey}]` : ""
           }
         </div>
-        <div class="p-2">
-          ${translateText("build_menu.desc." + tooltip.structureKey)}
-        </div>
+        <div>${translateText("build_menu.desc." + tooltip.structureKey)}</div>
         ${
           tooltip.unitType === UnitType.Warship && Platform.hasKeyboard
             ? html`<div
-                class="mt-1 px-2 py-1 text-[10px] text-cyan-300 border-t border-white/10"
+                class="mt-1 py-1 text-xs text-atlas-paper/80 border-t border-atlas-paper/15"
               >
                 ⇧ ${translateText("build_menu.warship_shift_hint")}
               </div>`
@@ -1020,11 +1054,11 @@ export class UnitDisplay extends LitElement implements Controller {
         ${
           state === "ready"
             ? nothing
-            : html`<div class="mb-0.5 ${REASON_STATE[state]}">
+            : html`<div class="mt-1 ${REASON_STATE[state]}">
                 ${this.unbuildableReason(tooltip.unitType, state)}
               </div>`
         }
-        <div class="flex items-center justify-center gap-1">
+        <div class="mt-1 flex items-center gap-1 tabular-nums">
           <of-icon name="gold" size="13"></of-icon>
           <span class=${DETAILS_PRICE[state]}
             >${renderNumber(this.cost(tooltip.unitType))}</span

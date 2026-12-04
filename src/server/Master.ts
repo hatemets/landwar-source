@@ -43,6 +43,11 @@ import { registerShopRoutes } from "./shop/routes";
 import { registerSitemapRoutes } from "./SitemapRoute";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
 import { registerStatsRoutes } from "./stats/routes";
+import {
+  registerVersionedAssets,
+  registerVersionedShellRoute,
+  versionsDir,
+} from "./VersionedShells";
 
 const playlist = new MapPlaylist();
 let lobbyService: MasterLobbyService;
@@ -86,6 +91,10 @@ registerSeoPages(app, { log });
 // link gets the player's head tags here.
 registerPlayerProfileRoute({ app, log, baseDir: __dirname });
 
+// Archived games from older builds replay on their own build's shell.
+const keptVersions = versionsDir();
+if (keptVersions !== null) registerVersionedShellRoute(app, keptVersions);
+
 // Serve the shared app shell for the root document.
 app.use(async (req, res, next) => {
   if (req.path === "/") {
@@ -115,6 +124,7 @@ app.use(
     },
   }),
 );
+if (keptVersions !== null) registerVersionedAssets(app, keptVersions);
 
 // Start the master process
 export async function startMaster() {

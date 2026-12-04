@@ -84,8 +84,12 @@ export class PanelDrag implements ReactiveController {
     };
   }
 
-  private clampToViewport() {
-    if (this.pos) this.setPos(this.clamp(this.pos.x, this.pos.y));
+  clampToViewport() {
+    if (!this.pos) return;
+    const position = this.clamp(this.pos.x, this.pos.y);
+    if (position.x !== this.pos.x || position.y !== this.pos.y) {
+      this.setPos(position);
+    }
   }
 
   private setPos(pos: { x: number; y: number }) {

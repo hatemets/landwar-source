@@ -2,15 +2,14 @@
    opacity (--hud-opacity, set on <html> by Main.ts and HudOpacitySetting.ts);
    text, icons and controls do not. */
 @theme {
-  /* The brand navy (--color-surface), as a floating panel and as a dialog. */
   --color-hud-panel: color-mix(
     in srgb,
-    var(--color-surface) calc(90% * var(--hud-opacity, 1)),
+    var(--color-atlas-panel) calc(94% * var(--hud-opacity, 1)),
     transparent
   );
   /* Dialogs are opaque at any HUD opacity: they are read, not glanced at,
      and the HUD under them must not show through. */
-  --color-hud-modal: var(--color-surface);
+  --color-hud-modal: var(--color-atlas-panel);
   /* The 1px edge of a surface; fades with it. */
   --color-hud-line: rgb(255 255 255 / calc(0.1 * var(--hud-opacity, 1)));
 

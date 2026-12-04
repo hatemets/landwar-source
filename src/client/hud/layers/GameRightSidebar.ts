@@ -14,6 +14,7 @@ import { PauseGameIntentEvent, SendWinnerEvent } from "../../Transport";
 import { shareGame } from "../../utilities/ShareGame";
 import { exitGame, showToast, translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { keepPressKeysFromGame, pressWithoutFocus } from "../HudKeys";
 import { LeaderboardVisibleEvent } from "./GameLeftSidebar";
 import { ImmunityBarVisibleEvent } from "./ImmunityTimer";
 import { ShowReplayPanelEvent } from "./ReplayPanel";
@@ -29,6 +30,9 @@ const shareIcon = assetUrl("images/ShareIconWhite.svg");
 const fullscreenIcon = assetUrl("images/FullscreenIconWhite.svg");
 const exitFullscreenIcon = assetUrl("images/ExitFullscreenIconWhite.svg");
 
+const CONTROL_ICON_SIZE = 26;
+const CONTROL_BUTTON =
+  "cursor-pointer rounded-sm flex items-center justify-center hover:bg-atlas-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-atlas-amber";
 const LAST_MINUTE_SECONDS = 60;
 const FLASH_TIMER_SECONDS = 30;
 const FLASH_SIDEBAR_SECONDS = 10;
@@ -300,18 +304,6 @@ export class GameRightSidebar extends LitElement implements Controller {
     await shareGame(this.game?.gameID?.());
   }
 
-  private onShareButtonKeyDown(e: KeyboardEvent) {
-    if (e.code === "Space" || e.key === " " || e.key === "Enter") {
-      e.stopPropagation();
-    }
-  }
-
-  private onShareButtonKeyUp(e: KeyboardEvent) {
-    if (e.code === "Space" || e.key === " " || e.key === "Enter") {
-      e.stopPropagation();
-    }
-  }
-
   private onFullscreenButtonClick() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch((err) => {
@@ -348,6 +340,11 @@ export class GameRightSidebar extends LitElement implements Controller {
 
     return html`
       <style>
+        game-right-sidebar [data-game-timer] {
+          font-size: 1.3em;
+          line-height: 1;
+          font-variant-numeric: tabular-nums;
+        }
         @keyframes game-end-timer-text-flash {
           0%,
           100% {
@@ -360,7 +357,7 @@ export class GameRightSidebar extends LitElement implements Controller {
         @keyframes game-end-timer-sidebar-flash {
           0%,
           100% {
-            background-color: rgb(15 22 36 / 0.9);
+            background-color: var(--color-atlas-panel);
           }
           50% {
             background-color: rgb(185 28 28 / 0.96);
@@ -392,10 +389,15 @@ export class GameRightSidebar extends LitElement implements Controller {
            dissolves (contents) and the panel moves under the doomsday clock. -->
       <div class="flex flex-col lg:contents">
         <aside
-          class=${`w-fit flex flex-row items-center gap-2 sm:gap-3 py-2 px-2 sm:px-3 bg-gray-900/90 rounded-bl-lg transition-transform duration-300 ease-out transform text-white ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
+          class=${`w-fit flex flex-row items-center gap-1.5 sm:gap-3 py-2 px-2 sm:px-3 bg-atlas-panel rounded-bl-md motion-safe:transition-transform duration-300 ease-out transform text-atlas-paper ${shouldFlashSidebar ? "game-end-timer-sidebar-flash" : ""} ${
             this._isVisible ? "translate-x-0" : "translate-x-full"
           }`}
           @contextmenu=${(e: Event) => e.preventDefault()}
+          @keydown=${keepPressKeysFromGame}
+          @keyup=${keepPressKeysFromGame}
+          @mousedown=${(e: MouseEvent) => {
+            if ((e.target as Element).closest("button")) pressWithoutFocus(e);
+          }}
         >
           <!-- In-game time -->
           <div data-game-timer class=${timerClass}>
@@ -405,19 +407,25 @@ export class GameRightSidebar extends LitElement implements Controller {
           <!-- Buttons -->
           ${this.maybeRenderReplayButtons()}
 
-          <div class="cursor-pointer" @click=${this.onSettingsButtonClick}>
-            <img src=${settingsIcon} alt="settings" width="20" height="20" />
-          </div>
+          <button
+            type="button"
+            class=${CONTROL_BUTTON}
+            @click=${this.onSettingsButtonClick}
+          >
+            <img
+              src=${settingsIcon}
+              alt="settings"
+              width=${CONTROL_ICON_SIZE}
+              height=${CONTROL_ICON_SIZE}
+            />
+          </button>
 
           ${
             this.isShareable()
               ? html`<button
                   type="button"
-                  class="cursor-pointer bg-transparent border-0 p-0 flex items-center justify-center text-white"
-                  @mousedown=${(e: MouseEvent) => e.preventDefault()}
+                  class=${CONTROL_BUTTON}
                   @click=${this.onShareButtonClick}
-                  @keydown=${this.onShareButtonKeyDown}
-                  @keyup=${this.onShareButtonKeyUp}
                   title=${translateText("game_right_sidebar.share_link")}
                   aria-label=${translateText("game_right_sidebar.share_link")}
                 >
@@ -425,16 +433,17 @@ export class GameRightSidebar extends LitElement implements Controller {
                     src=${shareIcon}
                     alt=""
                     aria-hidden="true"
-                    width="20"
-                    height="20"
+                    width=${CONTROL_ICON_SIZE}
+                    height=${CONTROL_ICON_SIZE}
                   />
                 </button>`
               : ""
           }
           ${
             document.fullscreenEnabled
-              ? html`<div
-                  class="cursor-pointer"
+              ? html`<button
+                  type="button"
+                  class=${CONTROL_BUTTON}
                   @click=${this.onFullscreenButtonClick}
                 >
                   <img
@@ -444,16 +453,25 @@ export class GameRightSidebar extends LitElement implements Controller {
                         ? translateText("fullscreen.exit")
                         : translateText("fullscreen.enter")
                     }
-                    width="20"
-                    height="20"
+                    width=${CONTROL_ICON_SIZE}
+                    height=${CONTROL_ICON_SIZE}
                   />
-                </div>`
+                </button>`
               : ""
           }
 
-          <div class="cursor-pointer" @click=${this.onExitButtonClick}>
-            <img src=${exitIcon} alt="exit" width="20" height="20" />
-          </div>
+          <button
+            type="button"
+            class=${CONTROL_BUTTON}
+            @click=${this.onExitButtonClick}
+          >
+            <img
+              src=${exitIcon}
+              alt="exit"
+              width=${CONTROL_ICON_SIZE}
+              height=${CONTROL_ICON_SIZE}
+            />
+          </button>
         </aside>
         <overtime-panel
           class="lg:order-1"
@@ -485,48 +503,59 @@ export class GameRightSidebar extends LitElement implements Controller {
       ${
         isReplayOrSingleplayer
           ? html`
-              <div class="cursor-pointer" @click=${this.toggleReplayPanel}>
+              <button
+                type="button"
+                class=${CONTROL_BUTTON}
+                aria-expanded=${this._isReplayVisible}
+                @click=${this.toggleReplayPanel}
+              >
                 <img
                   src=${FastForwardIconSolid}
                   alt="replay"
-                  width="20"
-                  height="20"
+                  width=${CONTROL_ICON_SIZE}
+                  height=${CONTROL_ICON_SIZE}
                 />
-              </div>
+              </button>
             `
           : ""
       }
       ${
         showPauseButton
           ? html`
-              <div class="cursor-pointer" @click=${this.onPauseButtonClick}>
+              <button
+                type="button"
+                class=${CONTROL_BUTTON}
+                @click=${this.onPauseButtonClick}
+              >
                 <img
                   src=${this.isPaused ? playIcon : pauseIcon}
                   alt="play/pause"
-                  width="20"
-                  height="20"
+                  width=${CONTROL_ICON_SIZE}
+                  height=${CONTROL_ICON_SIZE}
                 />
-              </div>
+              </button>
             `
           : ""
       }
       ${
         showNewLobbyButton
           ? html`
-              <div
-                class="cursor-pointer ${
+              <button
+                type="button"
+                class="${CONTROL_BUTTON} ${
                   this.newLobbyRequested ? "opacity-50 pointer-events-none" : ""
                 }"
+                ?disabled=${this.newLobbyRequested}
                 @click=${this.onNewLobbyButtonClick}
                 title=${translateText("win_modal.new_lobby")}
               >
                 <img
                   src=${newLobbyIcon}
                   alt=${translateText("win_modal.new_lobby")}
-                  width="20"
-                  height="20"
+                  width=${CONTROL_ICON_SIZE}
+                  height=${CONTROL_ICON_SIZE}
                 />
-              </div>
+              </button>
             `
           : ""
       }

@@ -720,9 +720,12 @@ export const GameStartInfoSchema = z.object({
   // silently drop the passthrough keys that looseness exists to preserve.
   tribes: z.array(zb.json(TribeSchema)).max(100).optional(),
   // Seats the server filled in a public lobby. Each plays as a nation that
-  // clients show as a player (see PlayerInfo.isLobbyFill).
+  // clients show as a player (see PlayerInfo.isLobbyFill). The team slot
+  // carries the lobby assignment into the simulation.
   fillers: z
-    .array(z.object({ username: UsernameSchema }))
+    .array(
+      z.object({ username: UsernameSchema, teamIndex: zb.uint().optional() }),
+    )
     .max(MAX_LOBBY_FILLERS)
     .optional(),
   // Set only for a game that restores a scenario's snapshot.

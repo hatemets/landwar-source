@@ -94,20 +94,22 @@ export function resolveTeamIndices<T extends LobbyTeamClient>(
   clients: readonly T[],
   gameConfig: GameConfig,
   friendsFor: (client: T) => ClientID[] | undefined,
-  opts?: { omitKickedClans?: boolean },
+  opts?: { omitKickedClans?: boolean; fillers?: readonly LobbyTeamClient[] },
 ): Map<ClientID, number> | undefined {
   const playerTeams = gameConfig.playerTeams;
+  const fillers = opts?.fillers ?? [];
+  const seatedCount = clients.length + fillers.length;
   if (
     gameConfig.gameMode !== GameMode.Team ||
     playerTeams === undefined ||
     playerTeams === HumansVsNations ||
-    clients.length === 0
+    seatedCount === 0
   ) {
     return undefined;
   }
 
   const totalPlayers =
-    clients.length + nationCountForConfig(gameConfig, clients.length);
+    seatedCount + nationCountForConfig(gameConfig, clients.length);
   if (resolveTeamBounds(playerTeams, totalPlayers) === null) {
     return undefined;
   }
@@ -117,6 +119,9 @@ export function resolveTeamIndices<T extends LobbyTeamClient>(
   const playerInfos = clients.map((c) =>
     toTeamPlayerInfo(c, { disableClanTags, friends: friendsFor(c) ?? [] }),
   );
+  for (const filler of fillers) {
+    playerInfos.push(toTeamPlayerInfo(filler, { disableClanTags: true }));
+  }
   const isDuosTriosQuads =
     playerTeams === Duos || playerTeams === Trios || playerTeams === Quads;
   const assignment = assignTeams(

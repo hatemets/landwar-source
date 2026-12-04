@@ -1,19 +1,14 @@
-import { CustomGameMap, GameType } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { EventBus } from "@openfront/shared/EventBus";
 import { html, LitElement } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { PauseGameIntentEvent } from "src/client/Transport";
-import { responseHasLinkedIdentity } from "../../AccountIdentity";
-import { ClientEnv } from "../../ClientEnv";
 import "../../components/OfIcon";
 import { Controller } from "../../Controller";
 import {
   AlternateViewEvent,
   ToggleRenderDebugGuiEvent,
 } from "../../InputHandler";
-import { type SavedGameError, uploadSavedGame } from "../../SavedGamesApi";
-import { lastUserMeResponse } from "../../UserMeBroadcast";
 import type { UserSettingModal } from "../../UserSettingModal";
 import {
   disabledUnitsBox,
@@ -26,7 +21,7 @@ import {
   notableLobbySettings,
   VISIBILITY_BADGE_CLASS,
 } from "../../utilities/LobbySettingsSummary";
-import { exitGame, getMapName, translateText } from "../../Utils";
+import { exitGame, translateText } from "../../Utils";
 import type { GameView } from "../../view/GameView";
 import { HUD_LABEL, hudModalHeader, hudSwitch } from "../HudModal";
 
@@ -88,12 +83,9 @@ export class SettingsModal extends LitElement implements Controller {
   @property({ type: Number })
   visibleAt?: number;
 
-  /** The running game, for saving it. */
+  /** The running game, for its settings when gameConfig is not set. */
   @property({ attribute: false })
   game: GameView | null = null;
-
-  @state()
-  private saveStatus: "saving" | "saved" | SavedGameError | null = null;
 
   init() {
     // The view can also be switched by the toggle-view key and the sidebar
@@ -106,8 +98,6 @@ export class SettingsModal extends LitElement implements Controller {
       this.isVisible = event.isVisible;
       this.shouldPause = event.shouldPause;
       this.wasPausedWhenOpened = event.isPaused;
-      // A save's outcome is news once; the next opening starts clean.
-      if (this.saveStatus !== "saving") this.saveStatus = null;
       this.pauseGame(true);
     });
   }
@@ -241,75 +231,6 @@ export class SettingsModal extends LitElement implements Controller {
     ) as UserSettingModal | null;
     if (!settings?.openGraphicsPanel(() => this.openModal())) return;
     this.closeModal({ keepPause: true });
-  }
-
-  // Saves are kept on the player's account: singleplayer games only, and
-  // only for a signed-in account, since a guest's saves would be lost with
-  // the browser's session. Not the onboarding tutorial: its overlay keeps
-  // state a save doesn't carry, so a resumed one could get stuck. Not a
-  // scenario's Custom map either: a save doesn't carry its terrain, and after
-  // a reload no scenario is loaded to supply it.
-  private canSave(): boolean {
-    const game = this.game;
-    return (
-      game !== null &&
-      game.config().gameConfig().gameType === GameType.Singleplayer &&
-      game.config().gameConfig().tutorial !== true &&
-      game.config().gameConfig().gameMap !== CustomGameMap &&
-      !game.config().isReplay() &&
-      responseHasLinkedIdentity(lastUserMeResponse()?.response ?? false)
-    );
-  }
-
-  private async onSaveButtonClick() {
-    const game = this.game;
-    if (game === null || this.saveStatus === "saving") return;
-    this.saveStatus = "saving";
-    try {
-      // The menu has paused the game, so this is the moment the player sees.
-      const { snapshot } = await game.worker.snapshot(ClientEnv.gitCommit());
-      const map = game.config().gameConfig().gameMap;
-      const result = await uploadSavedGame(snapshot, {
-        name: defaultSaveName(getMapName(map) ?? map, new Date()),
-        map,
-        tick: game.ticks(),
-      });
-      this.saveStatus = typeof result === "string" ? result : "saved";
-    } catch (err) {
-      console.warn("Failed to save the game", err);
-      this.saveStatus = "request_failed";
-    }
-  }
-
-  private renderSaveRow() {
-    if (!this.canSave()) return null;
-    const status = this.saveStatus;
-    const desc =
-      status === null
-        ? translateText("saved_games.save_desc")
-        : translateText(`saved_games.save_status.${status}`);
-    return html`
-      <button
-        class=${ROW}
-        data-save-game
-        ?disabled=${status === "saving"}
-        @click="${this.onSaveButtonClick}"
-      >
-        <of-icon name="save" size="20" class="text-white/70"></of-icon>
-        <div class="flex min-w-0 flex-1 flex-col">
-          <div class="text-sm font-semibold">
-            ${translateText("saved_games.save_label")}
-          </div>
-          <div
-            class="text-xs text-white/55"
-            data-save-status
-            aria-live="polite"
-          >
-            ${desc}
-          </div>
-        </div>
-      </button>
-    `;
   }
 
   private onExitButtonClick() {
@@ -549,8 +470,6 @@ export class SettingsModal extends LitElement implements Controller {
 
   private renderTopActions() {
     return html`
-      ${this.renderSaveRow()}
-
       <button
         type="button"
         data-open-graphics
@@ -710,13 +629,4 @@ export class SettingsModal extends LitElement implements Controller {
       </div>
     `;
   }
-}
-
-/** "World 2026-10-19 14:05": the map and the local time, editable later. */
-export function defaultSaveName(mapName: string, at: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const date = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
-  // The API caps names at 64 characters.
-  return `${mapName.slice(0, 47)} ${date} ${time}`;
 }

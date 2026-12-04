@@ -16,7 +16,7 @@ export function shellPageMeta(
   switch (pathname) {
     case "/":
       return {
-        title: "Kleopolis",
+        title: "Kleopolis: Free Real-Time Strategy Game in Your Browser",
         description: DESCRIPTION,
         canonical: url,
         ogType: "website",

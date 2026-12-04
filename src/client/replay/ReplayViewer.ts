@@ -275,7 +275,7 @@ export class ReplayViewer extends LitElement {
         this.fail(translateText("replay_viewer.unavailable_unreachable"));
         return;
       case "other_build": {
-        const url = await versionedViewerUrl(this.gameID);
+        const url = await versionedViewerUrl(this.gameID, result.gitCommit);
         if (this.abort.signal.aborted) return;
         if (url !== null) {
           window.location.assign(url);

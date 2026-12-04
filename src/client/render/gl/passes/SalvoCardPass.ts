@@ -136,11 +136,11 @@ export class SalvoCardPass {
       const x = x0 + (x1 - x0) * t;
       const y = y0 + (y1 - y0) * t + s.offsetY * pxToWorld;
 
-      const text = String(card.count);
+      const text = `x${card.count}`;
       const fade =
         s.fadeMs > 0 ? Math.min(1, (now - card.changedAtMs) / s.fadeMs) : 1;
       const fading = fade < 1 && card.prevCount !== card.count;
-      const prevText = String(card.prevCount);
+      const prevText = `x${card.prevCount}`;
       // The box fits the wider of the two numbers while they cross-fade.
       const halfEm = Math.max(measure(text), fading ? measure(prevText) : 0);
       const halfW = halfEm * textScale + s.padX * pxToWorld;

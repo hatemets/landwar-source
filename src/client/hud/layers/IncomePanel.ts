@@ -2,9 +2,11 @@ import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { renderNumber } from "@openfront/engine-lib/Format";
 import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import "../../components/OfIcon";
 import { Controller } from "../../Controller";
 import { translateText } from "../../Utils";
 import { GameView } from "../../view";
+import { handleDisclosureKey } from "../HudKeys";
 import { GoldRateTracker } from "./lib/GoldRateTracker";
 import { PanelDrag } from "./lib/PanelDrag";
 
@@ -133,31 +135,45 @@ export class IncomePanel extends LitElement implements Controller {
 
   render() {
     if (!this.visible) return html``;
-    const place = this.drag.style("left:12px;top:calc(50% + 140px);");
+    const place = this.drag.style("left:12px;");
     const body = this.rows.slice(0, -1);
     const total = this.rows[this.rows.length - 1];
     return html`
-      <div
-        class="income-panel fixed z-[1000] w-60 rounded-lg bg-gray-900/95 text-sm text-gray-100 select-none"
+      <details
+        name="game-economy"
+        class="income-panel group fixed top-1/2 z-[1000] open:z-[1001] w-max max-w-[calc(100vw-1.5rem)] open:w-60 max-h-[calc(100dvh-2rem)] overflow-auto rounded-md border border-atlas-paper/15 bg-atlas-panel text-sm text-atlas-paper select-none ${
+          this.drag.pos ? "" : "open:-translate-y-1/2"
+        }"
         style=${place}
+        @toggle=${() => this.drag.clampToViewport()}
+        @keydown=${handleDisclosureKey}
+        @keyup=${handleDisclosureKey}
         @contextmenu=${(e: Event) => e.preventDefault()}
       >
+        <summary
+          class="sticky top-0 z-10 flex min-h-9 cursor-pointer list-none items-center gap-2 bg-atlas-panel px-2.5 font-semibold hover:bg-atlas-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-atlas-amber [&::-webkit-details-marker]:hidden"
+        >
+          <of-icon name="gold" size="14"></of-icon>
+          ${translateText("income_panel.title")}
+          <of-icon
+            name="chevron-right"
+            size="12"
+            class="ms-auto group-open:rotate-90"
+          ></of-icon>
+        </summary>
         <div
-          class="grid cursor-move grid-cols-[1fr_auto_auto] gap-x-3 px-4 pt-3 pb-2 touch-none"
+          class="grid cursor-move grid-cols-[1fr_auto_auto] gap-x-3 border-t border-atlas-paper/15 px-3 py-2 touch-none"
           @pointerdown=${this.drag.handlers.pointerdown}
           @pointermove=${this.drag.handlers.pointermove}
           @pointerup=${this.drag.handlers.pointerup}
           @pointercancel=${this.drag.handlers.pointercancel}
         >
-          <span class="font-semibold"
-            >${translateText("income_panel.title")}</span
-          >
           <span
-            class="text-right text-xs text-gray-400"
+            class="col-start-2 text-end text-xs text-atlas-paper/75"
             title=${translateText("income_panel.per_min_hint")}
             >${translateText("income_panel.per_min")}</span
           >
-          <span class="text-right text-xs text-gray-400"
+          <span class="text-end text-xs text-atlas-paper/75"
             >${translateText("income_panel.total_made")}</span
           >
         </div>
@@ -166,32 +182,32 @@ export class IncomePanel extends LitElement implements Controller {
         >
           ${body.map(
             (r) => html`
-              <span class=${r.total > 0 ? "" : "text-gray-500"}
+              <span class=${r.total > 0 ? "" : "text-atlas-paper/65"}
                 >${translateText(r.labelKey)}${
                   r.count !== null
-                    ? html`<span class="text-xs text-gray-400">
+                    ? html`<span class="text-xs text-atlas-paper/75">
                         · ${r.count}</span
                       >`
                     : ""
                 }</span
               >
-              <span class="text-right">${fmt(r.perMin)}</span>
-              <span class="text-right text-gray-400">${fmt(r.total)}</span>
+              <span class="text-end">${fmt(r.perMin)}</span>
+              <span class="text-end text-atlas-paper/75">${fmt(r.total)}</span>
             `,
           )}
-          <span class="mt-1 border-t border-gray-700 pt-1.5 font-semibold"
+          <span class="mt-1 border-t border-atlas-paper/15 pt-1.5 font-semibold"
             >${translateText(total.labelKey)}</span
           >
           <span
-            class="mt-1 border-t border-gray-700 pt-1.5 text-right font-semibold"
+            class="mt-1 border-t border-atlas-paper/15 pt-1.5 text-end font-semibold"
             >${fmt(total.perMin)}</span
           >
           <span
-            class="mt-1 border-t border-gray-700 pt-1.5 text-right text-gray-400"
+            class="mt-1 border-t border-atlas-paper/15 pt-1.5 text-end text-atlas-paper/75"
             >${fmt(total.total)}</span
           >
         </div>
-      </div>
+      </details>
     `;
   }
 }

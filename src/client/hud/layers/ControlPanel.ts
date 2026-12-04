@@ -22,50 +22,29 @@ import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import "../../components/OfIcon";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
+import { keepPressKeysFromGame } from "../HudKeys";
 // Safari before 17 has no popovers; the gold gain pop falls back to sitting
 // inside the gold box there.
 const supportsPopover = "showPopover" in HTMLElement.prototype;
 
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
-// In portrait on phones the panel runs to the bottom of the screen, so it's
-// padded clear of the rounded corners there.
-const PANEL =
-  "relative w-full px-2 py-1 text-sm side-bar:px-5 side-bar:pb-[9px] lg:p-2";
-// Below lg one row: gold, troop bar, ratio label, slider. In portrait the
-// label and slider give way to the ratio button. From lg two rows, the rate
-// chip over the ratio label in the first column. That column's 6.5rem is
-// RATE's width: keep the two equal.
+const PANEL = "relative w-full px-2 py-1.5 text-sm side-bar:pb-[9px]";
+// One row at every size. In phone portrait the attack control opens a popup
+// so the slider is clear of the home indicator.
 const GRID =
-  "grid grid-cols-[auto_minmax(0,8fr)_auto_minmax(0,5fr)] items-center gap-x-2 side-bar:grid-cols-[auto_minmax(0,1fr)_auto] lg:grid-cols-[6.5rem_minmax(0,1fr)_auto] lg:gap-y-1";
-const CHIP = "flex h-6 items-center rounded-sm font-bold tabular-nums";
-const BAR_TEXT_SHADOW = "drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]";
-// The well is darker than the panel on purpose: it keeps the white numbers
-// readable over a bright map when the HUD is see-through.
-const TRACK = "rounded-sm border bg-black/40";
-const TRACK_BORDER = {
-  calm: "border-transparent",
-  alert: "border-red-500",
-} as const;
-const TROOP_FILL = "bg-malibu-blue";
-const TROOPS_OUT = "bg-sky-300";
-// Below lg the count at the start and the max at the end, with the rate in
-// the middle. From lg "count / max", centred on the slash.
-const TROOPS_LINE = "gap-1 px-1.5";
-const TROOPS = `text-xs font-bold text-white lg:text-base ${BAR_TEXT_SHADOW}`;
-// A fixed width from lg, so the icon after the max does not move with it.
-const MAX_TROOPS = "lg:w-14";
-// In the middle of the bar below lg; from lg a chip in the grid's empty
-// first column.
-const RATE = `text-[11px] transition-colors duration-700 ${BAR_TEXT_SHADOW} lg:absolute lg:inset-y-0 lg:end-full lg:me-2 lg:w-[6.5rem] lg:justify-center lg:text-[13px] lg:drop-shadow-none`;
+  "grid min-h-8 grid-cols-[auto_minmax(0,1fr)_auto_minmax(3rem,0.45fr)] items-center gap-x-2 rounded-md bg-atlas-ink px-2 text-atlas-paper side-bar:grid-cols-[auto_minmax(0,1fr)_auto]";
+const TRACK = "rounded-full bg-atlas-raised";
+const TROOP_FILL = "bg-atlas-paper/65";
+const TROOPS_OUT =
+  "bg-[repeating-linear-gradient(135deg,var(--color-atlas-amber)_0_2px,transparent_2px_4px)]";
+const RATE = "text-[10px] font-medium sm:text-xs";
 const RATE_TREND = {
-  up: "text-green-400 lg:bg-green-400/12",
-  down: "text-orange-400 lg:bg-orange-400/14",
+  up: "text-emerald-300",
+  down: "text-orange-300",
 } as const;
-// As wide as its widest amount (999.9M), so the bar does not move as gold
-// comes in.
 const GOLD =
-  "gap-1 bg-cyber-yellow/8 px-1.5 text-xs text-cyber-yellow min-w-18.5 lg:min-w-[5.5rem] lg:gap-1.5 lg:px-2 lg:text-sm";
+  "flex h-8 min-w-17 items-center gap-1 border-e border-atlas-paper/15 pe-2 text-xs font-semibold tabular-nums text-atlas-amber sm:min-w-20 sm:text-sm";
 // Just above the panel's edge, from the chip's start edge. On landscape phones
 // the unit bar is the row above the panel, so the pops go beside the chip,
 // toward the map. The pops share one grid cell.
@@ -84,38 +63,36 @@ const GOLD_POP =
 // bumps the amount.
 const GOLD_POP_AMOUNT =
   "inline-block origin-[inherit] transition-opacity duration-220 group-data-[rank=1]:opacity-78 group-data-[rank=2]:opacity-56 group-data-[rank=3]:opacity-0 group-data-[rank=3]:duration-150 max-lg:group-data-[rank=1]:opacity-0 max-lg:group-data-[rank=2]:opacity-0 data-bump:animate-gold-pop-bump motion-reduce:data-bump:animate-none";
-// The percentage over the troops it sends below lg, both on one line from lg.
 const RATIO =
-  "gap-1 whitespace-nowrap font-bold tabular-nums text-white lg:ps-2";
-const RATIO_PERCENT = "text-xs leading-3.5 lg:text-[13px] lg:hud-caps";
-const RATIO_TROOPS =
-  "text-[11px] leading-3.5 text-white/70 lg:text-xs lg:hud-caps";
+  "gap-1 border-s border-atlas-paper/15 ps-2 whitespace-nowrap font-semibold tabular-nums text-atlas-paper";
+const RATIO_PERCENT = "text-xs leading-3.5 sm:text-[13px]";
+const RATIO_TROOPS = "text-[11px] leading-3.5 text-atlas-paper/75 sm:text-xs";
 // The track is inset by half the thumb (1rem, hud-range), so its fill and
 // marks end under the thumb's centre.
-const SLIDER = "h-7 lg:h-5";
+const SLIDER = "h-7";
 const SLIDER_TRACK = "inset-x-2 h-1 rounded-full bg-white/15";
-const SLIDER_FILL = "rounded-full bg-aquarius";
+const SLIDER_FILL = "rounded-full bg-atlas-amber";
 const SLIDER_MARK = "h-2 w-0.5 rounded-full bg-white/30";
 // Portrait only. The button shows the ratio and opens the slider in a popup
 // above the panel: dragged along the bottom edge, it swiped through iOS's home
 // indicator to another app. The button looks like a unit tile, open like the
 // picked one; the popup is read and acted on over the map, so it is opaque.
 const RATIO_BUTTON =
-  "w-[4.25rem] justify-center gap-1 rounded-sm border p-1 font-bold tabular-nums text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aquarius";
+  "min-h-8 min-w-12 justify-center gap-1 border-s border-atlas-paper/15 px-1.5 font-semibold tabular-nums text-atlas-paper focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-atlas-amber motion-safe:transition-colors";
 const RATIO_BUTTON_STATE = {
-  closed: "border-white/15 pointer-fine:hover:bg-white/10 active:bg-white/15",
-  open: "border-aquarius bg-malibu-blue/25",
+  closed: "pointer-fine:hover:bg-atlas-raised active:bg-atlas-raised",
+  open: "bg-atlas-raised text-atlas-amber",
 } as const;
 // Below sm the panel is full width and the popup would run under the unit
 // column at the right edge: it stops 8px before the 30px column.
 const RATIO_POPUP =
-  "bottom-full inset-x-2 mb-2 gap-2 p-3 hud-modal rounded-lg max-sm:side-bar:end-9.5";
+  "bottom-full inset-x-2 mb-2 gap-2 rounded-md border border-atlas-paper/20 bg-atlas-panel p-3 text-atlas-paper max-sm:side-bar:end-9.5";
 // Above the grid, not in it. The sentence wraps: some languages run long.
 const HINT =
   "mb-1 flex items-start gap-1.5 rounded-sm px-1.5 py-1 text-xs font-medium";
 const HINT_TONE = {
-  warning: "bg-orange-400/10 text-orange-300",
-  info: "bg-blue-400/10 text-blue-300",
+  warning: "bg-atlas-ink text-orange-300",
+  info: "bg-atlas-ink text-atlas-paper",
 } as const;
 
 // Gains this close together (a conquest and its bonus, several in one tick)
@@ -619,7 +596,10 @@ export class ControlPanel extends LitElement implements Controller {
     this._isVisible = visible;
     // A dead player's panel hides while a pop may still be up, and a hidden
     // pop's animation stops without ending.
-    if (!visible) this.clearGoldGain();
+    if (!visible) {
+      this.clearGoldGain();
+      this._ratioPopupOpen = false;
+    }
     this.requestUpdate();
   }
 
@@ -653,6 +633,43 @@ export class ControlPanel extends LitElement implements Controller {
     (e.target as HTMLInputElement).blur();
   }
 
+  private keepRatioKeysInControl(event: KeyboardEvent) {
+    if (
+      [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+      ].includes(event.key)
+    ) {
+      event.stopPropagation();
+    }
+  }
+
+  private async toggleRatioPopup(event: MouseEvent) {
+    this._ratioPopupOpen = !this._ratioPopupOpen;
+    if (this._ratioPopupOpen && event.detail === 0) {
+      await this.updateComplete;
+      this.querySelector<HTMLInputElement>("[data-ratio-popup] input")?.focus();
+    }
+  }
+
+  private closeRatioPopupWithEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !this._ratioPopupOpen) return;
+    event.stopPropagation();
+    this._ratioPopupOpen = false;
+    this.querySelector<HTMLButtonElement>("[data-ratio-popup-button]")?.focus();
+  }
+
+  private handleRatioButtonKey(event: KeyboardEvent) {
+    keepPressKeysFromGame(event);
+    if (event.type === "keydown") this.closeRatioPopupWithEscape(event);
+  }
+
   /**
    * The browser only moves a range input on a real pointer press. A tap that
    * the radial menu forwarded down from its overlay never reaches the slider
@@ -680,46 +697,83 @@ export class ControlPanel extends LitElement implements Controller {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  private calculateTroopBar(): { greenPercent: number; orangePercent: number } {
+  private calculateTroopBar(): {
+    reservePercent: number;
+    deployedPercent: number;
+  } {
     const base = Math.max(this._maxTroops, 1);
-    const greenPercentRaw = (this._troops / base) * 100;
-    const orangePercentRaw = (this._attackingTroops / base) * 100;
-
-    const greenPercent = Math.max(0, Math.min(100, greenPercentRaw));
-    const orangePercent = Math.max(
+    const reservePercent = Math.max(
       0,
-      Math.min(100 - greenPercent, orangePercentRaw),
+      Math.min(100, (this._troops / base) * 100),
+    );
+    const deployedPercent = Math.max(
+      0,
+      Math.min(100 - reservePercent, (this._attackingTroops / base) * 100),
     );
 
-    return { greenPercent, orangePercent };
+    return { reservePercent, deployedPercent };
   }
 
   private renderTroopBar() {
     // Troops above a shrunken cap drain away: the rate is then below zero.
     const sign = this.troopRate < 0 ? "−" : "+";
     const rate = `${sign}${renderTroops(Math.abs(this.troopRate))}/s`;
-    const { greenPercent, orangePercent } = this.calculateTroopBar();
+    const { reservePercent, deployedPercent } = this.calculateTroopBar();
     const trend = this._rateTrendUp ? "up" : "down";
     return html`
       <div
         data-troop-bar
         ?data-alert=${this._lowTroopsAlert}
         ?data-attacking=${this._attackingTroops > 0}
-        class="relative h-6 min-w-0 lg:col-start-2 lg:row-start-1"
+        class="relative min-w-0 py-1"
       >
         <div
-          class="absolute inset-0 overflow-hidden ${TRACK} ${
-            this._lowTroopsAlert ? TRACK_BORDER.alert : TRACK_BORDER.calm
-          }"
+          class="flex items-center justify-between gap-1 whitespace-nowrap text-xs font-semibold tabular-nums sm:text-sm"
+          translate="no"
+        >
+          <span class="flex min-w-0 items-center gap-1">
+            <of-icon name="troops" size="13" aria-hidden="true"></of-icon>
+            <span class="sr-only">${translateText("leaderboard.troops")}</span>
+            <span class="truncate">
+              <span data-troops>${renderTroops(this._troops)}</span>
+              <span class="text-atlas-paper/70"
+                >/
+                <span data-max-troops
+                  >${renderTroops(this._maxTroops)}</span
+                ></span
+              >
+            </span>
+            ${
+              this._lowTroopsAlert
+                ? html`<of-icon
+                    name="warning"
+                    size="13"
+                    class="text-orange-300"
+                    role="img"
+                    aria-label=${translateText("control_panel.low_troops_warning")}
+                  ></of-icon>`
+                : nothing
+            }
+          </span>
+          <span
+            data-troop-rate
+            data-rate-trend=${trend}
+            class="shrink-0 ${RATE} ${RATE_TREND[trend]}"
+            >${rate}</span
+          >
+        </div>
+        <div
+          class="relative mt-0.5 h-0.75 overflow-hidden ${TRACK}"
+          aria-hidden="true"
         >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOP_FILL}"
-            style="transform: scaleX(${greenPercent / 100});"
+            class="absolute inset-y-0 left-0 w-full origin-left motion-safe:transition-transform motion-safe:duration-200 ${TROOP_FILL}"
+            style="transform: scaleX(${reservePercent / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOPS_OUT}"
-            style="transform: translateX(${greenPercent}%) scaleX(${
-              orangePercent / 100
+            class="absolute inset-y-0 left-0 w-full origin-left motion-safe:transition-transform motion-safe:duration-200 ${TROOPS_OUT}"
+            style="transform: translateX(${reservePercent}%) scaleX(${
+              deployedPercent / 100
             });"
           ></div>
           ${
@@ -730,33 +784,6 @@ export class ControlPanel extends LitElement implements Controller {
               : nothing
           }
         </div>
-        <div
-          class="relative flex h-6 items-center overflow-hidden lg:overflow-visible ${TROOPS_LINE}"
-          translate="no"
-        >
-          <span
-            data-troops
-            class="flex flex-1 justify-start lg:justify-end ${TROOPS}"
-          >
-            <span class="hud-caps">${renderTroops(this._troops)}</span>
-          </span>
-          <span
-            data-troop-rate
-            data-rate-trend=${trend}
-            class="shrink-0 ${CHIP} ${RATE} ${RATE_TREND[trend]}"
-          >
-            <span class="lg:hud-caps">${rate}</span>
-          </span>
-          <span class="hud-caps max-lg:hidden ${TROOPS}">/</span>
-          <span
-            class="flex flex-1 items-center justify-end gap-1 lg:justify-start ${TROOPS}"
-          >
-            <span data-max-troops class="hud-caps ${MAX_TROOPS}"
-              >${renderTroops(this._maxTroops)}</span
-            >
-            <of-icon name="troops" size="14" class="max-lg:hidden"></of-icon>
-          </span>
-        </div>
       </div>
     `;
   }
@@ -765,7 +792,7 @@ export class ControlPanel extends LitElement implements Controller {
     if (!this._notification) return html``;
     const { type, message } = this._notification;
     return html`
-      <div data-hint=${type} class="${HINT} ${HINT_TONE[type]}">
+      <div data-hint=${type} class="${HINT} ${HINT_TONE[type]}" role="status">
         <of-icon name=${type} size="14" class="mt-px shrink-0"></of-icon>
         <span>${translateText(message)}</span>
       </div>
@@ -792,14 +819,11 @@ export class ControlPanel extends LitElement implements Controller {
 
   private renderGold() {
     return html`
-      <span
-        data-gold
-        class="relative shrink-0 lg:col-start-3 lg:row-start-1 ${CHIP} ${GOLD}"
-        translate="no"
-      >
+      <span data-gold class="relative shrink-0 ${GOLD}" translate="no">
         ${this.renderGoldPops()}
-        <of-icon name="gold" size="14"></of-icon>
-        <span class="ms-auto hud-caps">${renderNumber(this._gold)}</span>
+        <of-icon name="gold" size="14" aria-hidden="true"></of-icon>
+        <span class="sr-only">${translateText("leaderboard.gold")}</span>
+        <span class="ms-auto">${renderNumber(this._gold)}</span>
       </span>
     `;
   }
@@ -808,7 +832,7 @@ export class ControlPanel extends LitElement implements Controller {
     return html`
       <span
         data-attack-ratio-label
-        class="flex items-center side-bar:hidden lg:col-start-1 lg:row-start-2 ${RATIO}"
+        class="flex items-center side-bar:hidden ${RATIO}"
         translate="no"
       >
         ${this.renderRatioText()}
@@ -820,7 +844,7 @@ export class ControlPanel extends LitElement implements Controller {
     // A translation without a line break lands whole on the first line.
     const [percent, ...troops] = this.attackRatioLabel().split("\n");
     return html`
-      <of-icon name="sword" size="12"></of-icon>
+      <of-icon name="sword" size="13" aria-hidden="true"></of-icon>
       <span
         class="flex flex-col items-end lg:flex-row lg:items-center lg:gap-1"
       >
@@ -836,10 +860,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   private renderRatioSlider() {
     return html`
-      <div
-        class="relative min-w-0 side-bar:hidden lg:col-span-2 lg:col-start-2 lg:row-start-2 ${SLIDER}"
-        translate="no"
-      >
+      <div class="relative min-w-0 side-bar:hidden ${SLIDER}" translate="no">
         ${this.renderRatioRange()}
       </div>
     `;
@@ -879,6 +900,8 @@ export class ControlPanel extends LitElement implements Controller {
         @input=${(e: Event) => this.handleRatioSliderInput(e)}
         @pointerup=${(e: Event) => this.handleRatioSliderPointerUp(e)}
         @click=${(e: MouseEvent) => this.handleRatioSliderClick(e)}
+        @keydown=${this.keepRatioKeysInControl}
+        @keyup=${this.keepRatioKeysInControl}
         data-radial-click-through
         class="hud-range absolute inset-0 h-full w-full cursor-pointer rounded-sm"
       />
@@ -890,7 +913,8 @@ export class ControlPanel extends LitElement implements Controller {
       <button
         type="button"
         data-ratio-popup-button
-        aria-expanded=${this._ratioPopupOpen ? "true" : "false"}
+        aria-expanded=${this._ratioPopupOpen}
+        aria-controls=${this._ratioPopupOpen ? "attack-ratio-popup" : nothing}
         aria-label=${translateText("control_panel.attack_ratio_button", {
           percent: (this.attackRatio * 100).toFixed(0),
         })}
@@ -898,7 +922,9 @@ export class ControlPanel extends LitElement implements Controller {
           RATIO_BUTTON_STATE[this._ratioPopupOpen ? "open" : "closed"]
         }"
         translate="no"
-        @click=${() => (this._ratioPopupOpen = !this._ratioPopupOpen)}
+        @click=${this.toggleRatioPopup}
+        @keydown=${this.handleRatioButtonKey}
+        @keyup=${this.handleRatioButtonKey}
       >
         ${this.renderRatioText()}
       </button>
@@ -909,9 +935,11 @@ export class ControlPanel extends LitElement implements Controller {
     if (!this._ratioPopupOpen) return nothing;
     return html`
       <div
+        id="attack-ratio-popup"
         data-ratio-popup
         class="absolute hidden items-center side-bar:flex ${RATIO_POPUP}"
         translate="no"
+        @keydown=${this.closeRatioPopupWithEscape}
       >
         <of-icon name="sword" size="14"></of-icon>
         <!-- Percent centred over the troop count, in a fixed width so the

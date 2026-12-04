@@ -1396,7 +1396,8 @@ export class GameServer {
         })),
       };
     }
-    const startTeamIndices = this.resolveTeamIndices(friendsFor, {
+    const fillers = this.seatedFillers();
+    const startTeamIndices = this.resolveTeamIndices(friendsFor, fillers, {
       omitKickedClans: true,
     });
 
@@ -1424,7 +1425,10 @@ export class GameServer {
       })),
       tribes: this.tribes,
       fillers: this.isPublic()
-        ? this.seatedFillers().map((f) => ({ username: f.username }))
+        ? fillers.map((f) => ({
+            username: f.username,
+            teamIndex: startTeamIndices?.get(f.clientID),
+          }))
         : undefined,
       scenario,
     });
@@ -1531,6 +1535,7 @@ export class GameServer {
     }
     this.fillers = churnFillers(this.fillers, this.gameConfig.maxPlayers);
     this.nextFillerChurnAt = now + nextChurnDelay();
+    if (clanOverflowApplies(this.gameConfig)) this.reconcileClanOverflow();
     // A filler that takes the last free seat fills the lobby. Fillers alone
     // never do: churn always leaves one seat for a real player.
     this.markFullIfAutoStarting();
@@ -1544,7 +1549,9 @@ export class GameServer {
         ? this.gameConfig.playerTeams
         : undefined,
       maxPlayers,
-      nationCountFor: (n: number) => nationCountForConfig(this.gameConfig, n),
+      nationCountFor: (n: number) =>
+        nationCountForConfig(this.gameConfig, n) +
+        seatedFillers(this.fillers, n, maxPlayers).length,
     };
   }
 
@@ -1711,6 +1718,7 @@ export class GameServer {
 
   private resolveTeamIndices(
     friendsFor: (client: Client) => ClientID[] | undefined,
+    fillers: readonly LobbyFiller[],
     opts: { omitKickedClans?: boolean } = {},
   ): Map<ClientID, number> | undefined {
     const teamClients = this.clients.players().map((c) => ({
@@ -1724,7 +1732,7 @@ export class GameServer {
       teamClients,
       this.gameConfig,
       (tc) => friendsFor(tc.client),
-      opts,
+      { ...opts, fillers },
     );
   }
 
@@ -2179,11 +2187,11 @@ export class GameServer {
     // lobby_info broadcast, so strip secrets (see sanitizeConfigForWire).
     const gameConfig = sanitizeConfigForWire(this.gameConfig);
     const active = this.clients.active();
+    const fillers = this.seatedFillers();
     const previewTeams =
       this.stage !== "started" && !this.gameConfig.anonymizeNames
-        ? this.resolveTeamIndices(friendsFor ?? friendsLookup(active))
+        ? this.resolveTeamIndices(friendsFor ?? friendsLookup(active), fillers)
         : undefined;
-    const fillers = this.seatedFillers();
     return {
       gameID: this.id,
       clients: [
@@ -2192,6 +2200,7 @@ export class GameServer {
           username: f.username,
           clanTag: null,
           clientID: f.clientID,
+          teamIndex: (this.startTeamIndices ?? previewTeams)?.get(f.clientID),
         })),
       ],
       lobbyCreatorClientID: this.lobbyCreatorID,
@@ -2744,6 +2753,7 @@ export class GameServer {
         this.publicGameType,
         statsAgreed,
         this.gameStartInfo.scenario,
+        this.gameStartInfo.fillers,
       ),
     );
   }

@@ -16,16 +16,15 @@ import { findVersionedShell, isReplayShellHost } from "../VersionedReplay";
 import { handOverRecord } from "./ReplayRecord";
 
 /**
- * The versioned shell URL for a game from another build, once a probe has
- * found it served. Null when there's no such shell, or when this page
- * already is one, since redirecting again would loop.
+ * The versioned shell URL for a game from another build (`gitCommit`), once
+ * a probe has found it served. Null when there's no such shell, or when this
+ * page already is one, since redirecting again would loop.
  */
-export function versionedViewerUrl(gameID: string): Promise<string | null> {
-  return findVersionedShell(
-    ClientEnv.jwtAudience(),
-    gameID,
-    window.location.hostname,
-  );
+export function versionedViewerUrl(
+  gameID: string,
+  gitCommit: string | null,
+): Promise<string | null> {
+  return findVersionedShell(gameID, gitCommit);
 }
 
 /**

@@ -1043,6 +1043,45 @@ export class SinglePlayerModal extends BaseModal {
     });
   }
 
+  /**
+   * A solo FFA against nations and tribes on a public lobby's map, at the
+   * solo defaults. The public lobby offers it to a player who has waited a
+   * while for other players.
+   */
+  public async startBotMatch(
+    gameMap: GameMapType,
+    gameMapSize: GameMapSize,
+  ): Promise<void> {
+    if (this.starting) return;
+    await this.launch({
+      gameMap,
+      gameMapSize,
+      gameType: GameType.Singleplayer,
+      gameMode: GameMode.FFA,
+      difficulty: DEFAULT_OPTIONS.selectedDifficulty,
+      bots:
+        gameMapSize === GameMapSize.Compact
+          ? Math.floor(DEFAULT_OPTIONS.bots / 4)
+          : DEFAULT_OPTIONS.bots,
+      nations: "default",
+      infiniteGold: false,
+      infiniteTroops: false,
+      instantBuild: false,
+      randomSpawn: false,
+      donateGold: false,
+      donateTroops: false,
+      disabledUnits: [...OFF_BY_DEFAULT_UNITS],
+      goldMultiplier: DEFAULT_OPTIONS.goldMultiplierValue,
+      startingGold: (DEFAULT_OPTIONS.startingGoldValue ?? 0) * 1_000_000,
+    });
+  }
+
+  /** "Play again" from the win screen: a new game with the same settings. */
+  public async playAgain(config: GameConfig): Promise<void> {
+    if (this.starting) return;
+    await this.launch(config);
+  }
+
   private buildConfig(maxTimerValue: number | undefined): GameConfig {
     return {
       gameMap: this.selectedMap,

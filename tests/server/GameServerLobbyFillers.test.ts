@@ -1,4 +1,8 @@
-import { GameType } from "@openfront/engine-api/game/GameTypes";
+import { Duos, GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
+import {
+  PartialGameRecord,
+  WireGameStartInfo,
+} from "@openfront/shared/WireSchemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GamePhase } from "../../src/server/GameServer";
 import { FILLER_CHURN_MAX_MS } from "../../src/server/LobbyFillers";
@@ -56,6 +60,41 @@ describe("GameServer lobby fillers", () => {
     expect(
       start.fillers.map((f: { username: string }) => f.username).sort(),
     ).toEqual(names);
+  });
+
+  it("keeps every lobby seat's team at match start and in the replay record", async () => {
+    const archive = vi.fn(async (_record: PartialGameRecord) => {});
+    const game = makeGame({
+      config: {
+        gameType: GameType.Public,
+        gameMode: GameMode.Team,
+        playerTeams: Duos,
+        maxPlayers: 4,
+        nations: "disabled",
+      },
+      publicGameType: "team",
+      deps: { archive },
+    });
+    expect(game.joinClient(makeClient({ username: "Chronos" }))).toBe("joined");
+
+    const roster = game.gameInfo().clients!;
+    expect(roster).toHaveLength(4);
+    expect(roster.map((c) => c.teamIndex).sort()).toEqual([0, 0, 1, 1]);
+
+    startGame(game);
+    const { gameStartInfo } = game as unknown as {
+      gameStartInfo: WireGameStartInfo;
+    };
+    expect([...gameStartInfo.players, ...gameStartInfo.fillers!]).toEqual(
+      roster.map(({ username, teamIndex }) =>
+        expect.objectContaining({ username, teamIndex }),
+      ),
+    );
+
+    await game.end();
+    expect(archive.mock.calls[0]?.[0].info.fillers).toEqual(
+      gameStartInfo.fillers,
+    );
   });
 
   describe("churn", () => {

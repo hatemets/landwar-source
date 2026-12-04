@@ -32,7 +32,6 @@ export class LobbyTeamView extends LitElement {
   @property({ type: Boolean }) tableLayout = false;
   @property({ type: String }) gameMode: GameMode = GameMode.FFA;
   @property({ type: Array }) clients: ClientInfo[] = [];
-  @property({ type: Array }) fillerClientIDs: string[] = [];
   @state() private teamPreview: TeamPreviewData[] = [];
   @state() private teamMaxSize: number = 0;
   @property({ type: String }) lobbyCreatorClientID: string = "";
@@ -379,7 +378,6 @@ export class LobbyTeamView extends LitElement {
         >${displayName} ${this.renderVerifiedBadge(client)}
         ${this.renderFriendBadge(client)}</span
       >
-      ${this.renderPresenceDot(client)}
       ${this.renderRevealToggle(client.clientID)}
       ${
         client.clientID === this.lobbyCreatorClientID
@@ -699,18 +697,6 @@ export class LobbyTeamView extends LitElement {
         stroke-linejoin="round"
       ></path>
     </svg>`;
-  }
-
-  // Roster table only: blue for server fillers, gray-green for people.
-  private renderPresenceDot(client: ClientInfo) {
-    if (!this.tableLayout) return html``;
-    const filler = this.fillerClientIDs.includes(client.clientID);
-    return html`<span
-      aria-hidden="true"
-      class="inline-block w-2 h-2 rounded-full shrink-0 ${
-        filler ? "bg-[#2f4f8f]" : "bg-[#44604e]"
-      }"
-    ></span>`;
   }
 
   // A mark for players on the viewer's friends list. In anonymous lobbies the

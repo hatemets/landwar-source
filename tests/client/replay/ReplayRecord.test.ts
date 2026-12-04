@@ -60,23 +60,44 @@ test("a DEV build replays any record", async () => {
 });
 
 test.each([
-  ["another build's commit", () => Response.json(archived), "other_build"],
+  [
+    "another build's commit",
+    () => Response.json(archived),
+    { kind: "other_build", gitCommit: OWN },
+  ],
   [
     "a record this build's schema doesn't read",
-    () => Response.json({ info: {}, turns: "?" }),
-    "other_build",
+    () => Response.json({ info: {}, turns: "?", gitCommit: OWN }),
+    { kind: "other_build", gitCommit: OWN },
   ],
-  ["no such game", () => new Response("{}", { status: 404 }), "not_found"],
-  ["a server error", () => new Response("", { status: 502 }), "unreachable"],
-  ["not JSON", () => new Response("<html>"), "unreachable"],
-  ["no network", () => new TypeError("Failed to fetch"), "unreachable"],
-])("%s → %s", async (_name, res, kind) => {
+  [
+    "a record with no commit",
+    () => Response.json({ info: {}, turns: "?" }),
+    { kind: "other_build", gitCommit: null },
+  ],
+  [
+    "no such game",
+    () => new Response("{}", { status: 404 }),
+    { kind: "not_found" },
+  ],
+  [
+    "a server error",
+    () => new Response("", { status: 502 }),
+    { kind: "unreachable" },
+  ],
+  ["not JSON", () => new Response("<html>"), { kind: "unreachable" }],
+  [
+    "no network",
+    () => new TypeError("Failed to fetch"),
+    { kind: "unreachable" },
+  ],
+])("%s", async (_name, res, expected) => {
   const got = await fetchReplayRecord("recFETCH1", {
     apiBase: API,
     ownCommit: OTHER,
     fetchFn: answering(res()) as typeof fetch,
   });
-  expect(got).toEqual({ kind });
+  expect(got).toEqual(expected);
 });
 
 test("a record can be verified only if it has hashes", () => {

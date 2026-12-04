@@ -1,5 +1,4 @@
 import { GameMapType } from "@openfront/engine-api/game/GameTypes";
-import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   PublicGameInfo,
   PublicGames,
@@ -90,7 +89,8 @@ type BoundKey =
 const CHIP_BASE =
   "px-2.5 py-1 rounded-lg text-[13px] font-bold uppercase tracking-wider " +
   "border transition-colors";
-const CHIP_ON = "bg-malibu-blue text-white border-malibu-blue";
+const CHIP_ON =
+  "bg-malibu-blue text-[var(--field-accent-ink)] border-malibu-blue";
 const CHIP_OFF =
   "bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white";
 const PANE_HEADING = "block text-sm font-medium text-[var(--field-paper)]";
@@ -142,7 +142,7 @@ export class DetailedGameViewModal extends BaseModal {
   constructor() {
     super();
     this.id = "page-detailed-view";
-    // Open on the overview rather than the first tab in the strip.
+    // Open on the overview.
     this.activeTab = ALL_TAB;
   }
 
@@ -150,11 +150,11 @@ export class DetailedGameViewModal extends BaseModal {
     return {
       appearance: "field" as const,
       tabs: [
+        { key: ALL_TAB, label: translateText("detailed_view.tab_all") },
         ...SCHEDULED_PANES.map((type) => ({
           key: type,
           label: translateText(`detailed_view.pane_${type}`),
         })),
-        { key: ALL_TAB, label: translateText("detailed_view.tab_all") },
       ],
     };
   }
@@ -270,8 +270,10 @@ export class DetailedGameViewModal extends BaseModal {
 
   protected renderBody(tab: string): TemplateResult {
     if (this.lobbies === null) {
-      return html`<div class="lobby-experience lobby-browser">
-        ${this.renderLoadingSpinner()}
+      return html`<div class="lobby-experience lobby-browser p-4 lg:p-6">
+        <p class="menu-feed-state" role="status">
+          ${translateText("common.loading")}
+        </p>
       </div>`;
     }
 
@@ -291,18 +293,9 @@ export class DetailedGameViewModal extends BaseModal {
         ${this.showFilters ? this.renderFilterPanel() : nothing}
         ${
           shown.length === 0
-            ? html`<div class="lobby-empty-state lobby-browser__empty">
-                <img
-                  class="lobby-empty-state__art"
-                  src=${assetUrl("images/illustrations/Camp.webp")}
-                  alt=""
-                  aria-hidden="true"
-                  draggable="false"
-                />
-                <p class="lobby-empty-state__message">
-                  ${translateText(emptyMessageKey)}
-                </p>
-              </div>`
+            ? html`<p class="menu-feed-state" role="status">
+                ${translateText(emptyMessageKey)}
+              </p>`
             : tab === ALL_TAB
               ? html`
                   <!-- The day's prime-time match, only while its lobby is open. -->
@@ -318,9 +311,7 @@ export class DetailedGameViewModal extends BaseModal {
                   <!-- One pane per scheduled bucket, cards stacked within it. -->
                   <div
                     class="grid grid-cols-1 gap-6 items-start ${
-                      SCHEDULED_PANES.length > 1
-                        ? "sm:grid-cols-2 xl:grid-cols-4"
-                        : ""
+                      SCHEDULED_PANES.length > 1 ? "lg:grid-cols-2" : ""
                     }"
                   >
                     ${SCHEDULED_PANES.map((type) =>
@@ -469,7 +460,6 @@ export class DetailedGameViewModal extends BaseModal {
       lobby,
       subtitle: getGameModeLabel(config),
       timeDisplay: this.timeDisplay(lobby, startAt),
-      timeDisplayUppercase: startAt === undefined,
       heightClass: "h-full",
       onClick: () => this.join(lobby),
       scenario: lobby.scenario && {
@@ -507,7 +497,9 @@ export class DetailedGameViewModal extends BaseModal {
       this.serverTimeOffset,
     );
     return seconds > 0
-      ? renderDuration(seconds)
+      ? translateText("public_lobby.starting_in", {
+          time: renderDuration(seconds),
+        })
       : translateText("public_lobby.starting_game");
   }
 

@@ -17,6 +17,10 @@ export function isNewPlayer(): boolean {
 // rest of the phase is left to move the spawn somewhere else.
 export const AUTO_SPAWN_AT = 0.7;
 
+// Singleplayer has no spawn timer: the game waits for the player's spawn.
+// After this many ticks (about 15 seconds) a new player gets one.
+export const AUTO_SPAWN_SOLO_TICKS = 150;
+
 export interface SpawnMap {
   width(): number;
   height(): number;
