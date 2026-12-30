@@ -194,6 +194,7 @@ export class GameManager {
     const active = new Map<GameID, GameServer>();
     for (const [id, game] of this.games) {
       game.pruneStaleClients();
+      game.closeIfHostGone();
       const phase = game.phase();
       if (phase === GamePhase.Lobby) {
         game.churnFillers(Date.now());

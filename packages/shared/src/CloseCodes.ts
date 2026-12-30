@@ -14,6 +14,10 @@ export const CloseCode = {
   GameStarted: 4008,
   RankedLimitReached: 4100,
   ModeRetired: 4104,
+  // Sent by the client, never the server: the player chose to leave. Any
+  // other close may be a dropped connection the client will come back from,
+  // which the server treats differently (see GameServer.handleClientDisconnect).
+  Left: 4200,
 } as const;
 
 export type CloseCode = (typeof CloseCode)[keyof typeof CloseCode];

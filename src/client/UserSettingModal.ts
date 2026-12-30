@@ -45,6 +45,7 @@ import {
   USER_SETTINGS_CHANGED_EVENT,
   UserSettings,
 } from "./UserSettings";
+import { prefersReducedMotion } from "./utilities/ReducedMotion";
 
 /** Mixer channels in the order the Audio tab shows them. */
 const AUDIO_TAB_ORDER: readonly AudioCategory[] = [
@@ -826,6 +827,15 @@ export class UserSettingModal extends BaseModal {
   public openGraphicsPanel(onReturn?: () => void): boolean {
     if (this.inline) {
       this.graphicsAdvancedOpen = !this.graphicsAdvancedOpen;
+      if (this.graphicsAdvancedOpen) {
+        void this.updateComplete.then(() => {
+          if (!this.graphicsAdvancedOpen) return;
+          this.querySelector("#graphics-advanced-inline")?.scrollIntoView?.({
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+            block: "start",
+          });
+        });
+      }
       return true;
     }
     const panel = this.querySelector<GraphicsSettingsModal>(

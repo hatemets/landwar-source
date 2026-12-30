@@ -54,6 +54,8 @@ export class PlayerView implements PlayerLike {
   public static: PlayerStatic;
   /** The equipped cosmetics this client draws. */
   public cosmetics!: PlayerCosmetics;
+  /** The equipped pattern as this player draws it (see teamPattern). */
+  public drawnPattern: PlayerCosmetics["pattern"];
 
   // Assigned via computeColors() in the constructor; re-assignable on theme change.
   private _territoryColor!: Colord;
@@ -109,7 +111,7 @@ export class PlayerView implements PlayerLike {
     );
     this.computeColors();
 
-    const pattern = this.cosmetics.pattern;
+    const pattern = this.drawnPattern;
     this.decoder =
       pattern === undefined
         ? undefined
@@ -135,7 +137,6 @@ export class PlayerView implements PlayerLike {
   private computeColors(): void {
     const theme = themeProvider.current();
 
-    const pattern = this.cosmetics.pattern;
     const colors = resolvePlayerColors(
       theme,
       theme.territoryColor(this),
@@ -143,6 +144,7 @@ export class PlayerView implements PlayerLike {
       this.team(),
       this.game.myClientID() === this.static.clientID,
     );
+    this.drawnPattern = colors.pattern;
     this._territoryColor = colors.territory;
     this._borderColor = colors.border;
     this._structureColors = theme.structureColors(this._territoryColor);
@@ -150,7 +152,7 @@ export class PlayerView implements PlayerLike {
     // Rail color (only used for the local player's rails): white for
     // visibility, flipped to black when the territory is too light for white
     // to read against it. Patterns paint both colors, so average them.
-    const railBackdropBrightness = pattern
+    const railBackdropBrightness = this.drawnPattern
       ? (this._territoryColor.brightness() + this._borderColor.brightness()) / 2
       : this._territoryColor.brightness();
     this._railColor =

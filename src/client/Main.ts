@@ -25,6 +25,7 @@ import {
 import { GameModeSelector, joinIsGateable } from "./GameModeSelector";
 import { GameStartingModal } from "./GameStartingModal";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import { applyHudOpacity } from "./HudOpacity";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
@@ -272,6 +273,7 @@ class Client {
     // URL, so take the value while it is still the URL we were served at.
     // See PagePin.ts.
     capturePagePin();
+    applyHudOpacity(this.userSettings.hudOpacity());
     applyHudScale(this.userSettings);
 
     flushReloadToast();

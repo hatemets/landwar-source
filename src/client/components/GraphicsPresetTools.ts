@@ -5,7 +5,7 @@ import {
   parseGraphicsOverridesJson,
 } from "../GraphicsPresets";
 import { UserSettings } from "../UserSettings";
-import { translateText } from "../Utils";
+import { copyToClipboard, translateText } from "../Utils";
 
 // Match the `setting-*` rows: borderless tinted fields, quiet buttons.
 const FIELD_CLASS =
@@ -31,9 +31,10 @@ export class GraphicsPresetTools extends LitElement {
   @state() private presetName = "";
   @state() private importText = "";
   @state() private importError = false;
-  @state() private copiedJson = false;
+  @state() private copyStatus: "idle" | "copied" | "failed" = "idle";
 
   private copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+  private copyAttempt = 0;
 
   createRenderRoot() {
     return this;
@@ -67,14 +68,18 @@ export class GraphicsPresetTools extends LitElement {
 
   private async onCopyJson() {
     const json = JSON.stringify(this.userSettings.graphicsOverrides(), null, 2);
+    const attempt = ++this.copyAttempt;
+    let copied = true;
     try {
-      await navigator.clipboard.writeText(json);
+      await copyToClipboard(json);
     } catch {
-      return; // clipboard unavailable (permissions / insecure context)
+      copied = false;
     }
-    this.copiedJson = true;
+    // A slower earlier click must not overwrite a later click's result.
+    if (attempt !== this.copyAttempt) return;
+    this.copyStatus = copied ? "copied" : "failed";
     clearTimeout(this.copyResetTimer);
-    this.copyResetTimer = setTimeout(() => (this.copiedJson = false), 1500);
+    this.copyResetTimer = setTimeout(() => (this.copyStatus = "idle"), 1500);
   }
 
   private onImportTextInput(event: Event) {
@@ -153,9 +158,11 @@ export class GraphicsPresetTools extends LitElement {
             @click=${this.onCopyJson}
           >
             ${
-              this.copiedJson
+              this.copyStatus === "copied"
                 ? translateText("common.copied")
-                : translateText("graphics_setting.copy_json_button")
+                : this.copyStatus === "failed"
+                  ? translateText("common.failed_copy")
+                  : translateText("graphics_setting.copy_json_button")
             }
           </button>
         </div>

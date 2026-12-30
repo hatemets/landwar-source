@@ -21,6 +21,7 @@ import { getGamesPlayed, translateText } from "../../Utils";
 import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import "../../components/OfIcon";
+import { BarGlide } from "../BarGlide";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
 import { keepPressKeysFromGame } from "../HudKeys";
 // Safari before 17 has no popovers; the gold gain pop falls back to sitting
@@ -126,6 +127,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   @state()
   private _isVisible = false;
+  private readonly troopGlide = new BarGlide();
 
   @state()
   private _notification: { type: "warning" | "info"; message: string } | null =
@@ -404,6 +406,7 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   updated() {
+    if (this.troopGlide.check(this.troopFills())) this.requestUpdate();
     const layer = this.querySelector<HTMLElement>("[data-gold-pop-layer]");
     if (layer === null) return;
     const chip = layer.parentElement!;
@@ -594,6 +597,7 @@ export class ControlPanel extends LitElement implements Controller {
 
   setVisibile(visible: boolean) {
     this._isVisible = visible;
+    if (!visible) this.troopGlide.forget();
     // A dead player's panel hides while a pop may still be up, and a hidden
     // pop's animation stops without ending.
     if (!visible) {
@@ -714,11 +718,34 @@ export class ControlPanel extends LitElement implements Controller {
     return { reservePercent, deployedPercent };
   }
 
+  // A troop fill ended its glide: once both have, the bar takes what changed
+  // meanwhile.
+  private onTroopGlideEnd = (event: TransitionEvent) => {
+    if (!(event.target as Element).hasAttribute("data-troop-fill")) return;
+    if (this.troopGlide.check(this.troopFills(), { ended: true })) {
+      this.requestUpdate();
+    }
+  };
+
+  private troopFills() {
+    return this.querySelectorAll("[data-troop-fill]");
+  }
+
   private renderTroopBar() {
     // Troops above a shrunken cap drain away: the rate is then below zero.
     const sign = this.troopRate < 0 ? "−" : "+";
     const rate = `${sign}${renderTroops(Math.abs(this.troopRate))}/s`;
     const { reservePercent, deployedPercent } = this.calculateTroopBar();
+    // Drawn hidden too, where no glide could end.
+    const {
+      lengths: [reserve, deployed],
+      glide,
+    } = this._isVisible
+      ? this.troopGlide.next([reservePercent, deployedPercent])
+      : { lengths: [reservePercent, deployedPercent], glide: false };
+    const fill = `absolute inset-y-0 left-0 w-full origin-left ${
+      glide ? "motion-safe:transition-transform motion-safe:duration-200" : ""
+    }`;
     const trend = this._rateTrendUp ? "up" : "down";
     return html`
       <div
@@ -765,15 +792,20 @@ export class ControlPanel extends LitElement implements Controller {
         <div
           class="relative mt-0.5 h-0.75 overflow-hidden ${TRACK}"
           aria-hidden="true"
+          ?data-gliding=${glide}
+          @transitionend=${this.onTroopGlideEnd}
+          @transitioncancel=${this.onTroopGlideEnd}
         >
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left motion-safe:transition-transform motion-safe:duration-200 ${TROOP_FILL}"
-            style="transform: scaleX(${reservePercent / 100});"
+            data-troop-fill
+            class="${fill} ${TROOP_FILL}"
+            style="transform: scaleX(${reserve / 100});"
           ></div>
           <div
-            class="absolute inset-y-0 left-0 w-full origin-left motion-safe:transition-transform motion-safe:duration-200 ${TROOPS_OUT}"
-            style="transform: translateX(${reservePercent}%) scaleX(${
-              deployedPercent / 100
+            data-troop-fill
+            class="${fill} ${TROOPS_OUT}"
+            style="transform: translateX(${reserve}%) scaleX(${
+              deployed / 100
             });"
           ></div>
           ${

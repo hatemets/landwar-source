@@ -68,10 +68,17 @@ export class JoinLobbyModal extends BaseModal {
 
   @state() private players: ClientInfo[] = [];
   @state() private playerCount: number = 0;
+  // Player count carried over from the lobby card the player clicked, shown
+  // until the server's roster arrives. Null when opened without a card (URL
+  // join, private lobby), where the count comes from the roster alone.
+  @state() private previewPlayerCount: number | null = null;
   @state() private gameConfig: GameConfig | null = null;
   @state() private currentLobbyId: string = "";
   @state() private currentClientID: string = "";
-  @state() private nationCount: number = 0;
+  // The map's nation count. Null until the map manifest loads: the config panel
+  // now renders while still connecting, and a numeric 0 would make any numeric
+  // `nations` setting look non-default and show a false "Nations" tag.
+  @state() private nationCount: number | null = null;
   @state() private lobbyStartAt: number | null = null;
   @state() private serverTimeOffset: number = 0;
   @state() private isConnecting: boolean = true;
@@ -239,7 +246,11 @@ export class JoinLobbyModal extends BaseModal {
     const mode = this.gameConfig ? getGameModeLabel(this.gameConfig) : "";
     const maxPlayers = this.gameConfig?.maxPlayers ?? 0;
     // Seats, not connections: spectators are in the roster but hold none.
-    const playerCount = this.players?.filter((p) => !p.spectator).length ?? 0;
+    // Until the roster arrives, show the count from the lobby card instead of 0.
+    const playerCount =
+      this.isConnecting && this.previewPlayerCount !== null
+        ? this.previewPlayerCount
+        : (this.players?.filter((p) => !p.spectator).length ?? 0);
     const hostClientID = this.isPrivateLobby()
       ? (this.lobbyCreatorClientID ?? "")
       : "";
@@ -247,10 +258,16 @@ export class JoinLobbyModal extends BaseModal {
       <div class="lobby-experience joined-lobby">
         <div class="joined-lobby__body custom-scrollbar">
           ${
+            // The config (map, modifiers) is known from the lobby card, so it
+            // shows right away. Only the player list waits on the server.
+            this.gameConfig ? this.renderGameConfig() : html``
+          }
+          ${
             this.isConnecting
-              ? renderGlobeLoader(translateText("public_lobby.connecting"))
+              ? renderGlobeLoader(translateText("public_lobby.connecting"), {
+                  compact: this.gameConfig !== null,
+                })
               : html`
-                  ${this.gameConfig ? this.renderGameConfig() : html``}
                   ${
                     this.players.length > 0
                       ? html`
@@ -272,7 +289,7 @@ export class JoinLobbyModal extends BaseModal {
                               this.gameConfig
                                 ? nationCountForGame(
                                     this.gameConfig,
-                                    this.nationCount,
+                                    this.nationCount ?? 0,
                                     playerCount,
                                   )
                                 : 0
@@ -599,7 +616,8 @@ export class JoinLobbyModal extends BaseModal {
     this.currentClientID = "";
     this.gameConfig = null;
     this.players = [];
-    this.nationCount = 0;
+    this.previewPlayerCount = null;
+    this.nationCount = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;
@@ -610,6 +628,9 @@ export class JoinLobbyModal extends BaseModal {
     this.startLobbyUpdates();
     if (lobbyInfo) {
       this.updateFromLobby(lobbyInfo);
+      if ("numClients" in lobbyInfo) {
+        this.previewPlayerCount = lobbyInfo.numClients;
+      }
       // Only stop showing spinner when we have player info
       if ("clients" in lobbyInfo && lobbyInfo.clients) {
         this.isConnecting = false;
@@ -659,9 +680,10 @@ export class JoinLobbyModal extends BaseModal {
     if (this.lobbyIdInput) this.lobbyIdInput.value = "";
     this.gameConfig = null;
     this.players = [];
+    this.previewPlayerCount = null;
     this.currentLobbyId = "";
     this.currentClientID = "";
-    this.nationCount = 0;
+    this.nationCount = null;
     this.lobbyStartAt = null;
     this.serverTimeOffset = 0;
     this.lobbyCreatorClientID = null;

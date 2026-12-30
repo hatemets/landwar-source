@@ -580,7 +580,7 @@ export class WebGLFrameBuilder {
       this.patternMeta,
       this.patternData,
       smallID,
-      p.cosmetics.pattern,
+      p.drawnPattern,
     );
 
     return {
