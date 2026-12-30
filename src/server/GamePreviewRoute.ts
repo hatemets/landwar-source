@@ -78,7 +78,7 @@ export function registerGamePreviewRoute(opts: {
 
     const game = gm.game(gameID);
 
-    const lobby: GameInfo | null = game ? game.gameInfo() : null;
+    const lobby: GameInfo | null = game ? game.previewInfo() : null;
 
     try {
       const publicInfo = await fetchPublicGameInfo(gameID); // Read the archived record from the database

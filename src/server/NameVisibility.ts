@@ -214,9 +214,8 @@ export class NameVisibility {
   // The lobby roster as `viewer` may see it. Everyone connected, spectators
   // included and flagged: they are not in the simulation, but the lobby is
   // the same view for them as for a player — filtering them out emptied the
-  // roster of a lobby they were alone in. Omitting the viewer (the HTTP
-  // /api/game/:id and link-preview routes) anonymizes all names when the
-  // option is on.
+  // roster of a lobby they were alone in. Omitting the viewer anonymizes
+  // all names when the option is on.
   lobbyClients(
     viewer: ClientID | undefined,
     active: readonly Client[],

@@ -268,8 +268,8 @@ describe("GameServer - pool routing (GameConfig.pool)", () => {
   });
 
   it("keeps the pool out of gameInfo, without touching the stored config", () => {
-    // gameInfo goes out over the unauthenticated /api/game/:id route and the
-    // lobby_info broadcast every connected client gets, so the sibling ids
+    // gameInfo goes out over the lobby_info broadcast every connected client
+    // gets, and its config over the unauthenticated /api/game/:id route, so the sibling ids
     // would otherwise be readable by anyone who can reach the entry lobby.
     const game = makeGame();
     expect(game.gameInfo().gameConfig?.pool).toBeUndefined();

@@ -2225,14 +2225,16 @@ export class GameServer {
     return this.paused;
   }
 
-  // Omitting viewer (e.g. the HTTP /api/game/:id and link-preview routes)
-  // anonymizes all names when the option is on.
+  // The lobby as someone in it sees it, roster included. Anyone who hasn't
+  // joined gets previewInfo() instead. Omitting viewer anonymizes all names
+  // when the option is on.
   public gameInfo(
     viewer?: ClientID,
     friendsFor?: (client: Client) => ClientID[] | undefined,
   ): GameInfo {
-    // Goes out over the unauthenticated /api/game/:id route and the per-second
-    // lobby_info broadcast, so strip secrets (see sanitizeConfigForWire).
+    // Goes out over the per-second lobby_info broadcast and, through
+    // previewInfo(), to people outside the lobby, so strip secrets (see
+    // sanitizeConfigForWire).
     const gameConfig = sanitizeConfigForWire(this.gameConfig);
     const active = this.clients.active();
     const fillers = this.seatedFillers();
@@ -2269,6 +2271,38 @@ export class GameServer {
         version: this.scenario.lobby.version,
         hash: this.scenario.lobby.hash,
       },
+    };
+  }
+
+  // The lobby as someone who hasn't joined may see it (/api/game/:id and the
+  // /game/:id link preview): no roster, so nobody can look up who is in a
+  // lobby, or which seats are fillers, without joining it. A private lobby
+  // still names its host, whose invite link it is, unless names are hidden.
+  public previewInfo(): GameInfo {
+    const info = this.gameInfo();
+    const hostVisible =
+      this.gameConfig.gameType === GameType.Private &&
+      !this.gameConfig.anonymizeNames;
+    const host = hostVisible
+      ? info.clients?.find((c) => c.clientID === info.lobbyCreatorClientID)
+      : undefined;
+    return {
+      gameID: info.gameID,
+      serverTime: info.serverTime,
+      gameConfig: info.gameConfig,
+      listed: info.listed,
+      ...(host !== undefined
+        ? {
+            lobbyCreatorClientID: host.clientID,
+            clients: [
+              {
+                clientID: host.clientID,
+                username: host.username,
+                clanTag: host.clanTag,
+              },
+            ],
+          }
+        : {}),
     };
   }
 
