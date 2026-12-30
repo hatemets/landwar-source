@@ -25,7 +25,7 @@ export const OF_ICONS = {
   debug: { file: "BugIconWhite.svg" },
   save: { file: "SaveIconWhite.svg" },
   exit: { file: "ExitIconWhite.svg" },
-  share: { file: "NodesIconWhite.svg" },
+  share: { file: "ShareIconWhite.svg" },
   land: { file: "ClaimIcon.svg" },
   leaderboard: { file: "LeaderboardIconSolidWhite.svg" },
   team: { file: "TeamIconSolidWhite.svg" },

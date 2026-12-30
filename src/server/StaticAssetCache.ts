@@ -4,6 +4,15 @@ function stripQueryString(urlPath: string): string {
   return urlPath.split("?", 1)[0];
 }
 
+/** A build's hashed files: bundles under /assets/, images under /_assets/. */
+export function isHashedAssetPath(urlPath: string): boolean {
+  const normalizedPath = stripQueryString(urlPath);
+  return (
+    normalizedPath.startsWith("/assets/") ||
+    normalizedPath.startsWith("/_assets/")
+  );
+}
+
 export function getStaticAssetCacheControl(
   urlPath: string | undefined,
 ): string | undefined {
@@ -11,11 +20,7 @@ export function getStaticAssetCacheControl(
     return undefined;
   }
 
-  const normalizedPath = stripQueryString(urlPath);
-  if (
-    normalizedPath.startsWith("/assets/") ||
-    normalizedPath.startsWith("/_assets/")
-  ) {
+  if (isHashedAssetPath(urlPath)) {
     return IMMUTABLE_CACHE_CONTROL;
   }
 

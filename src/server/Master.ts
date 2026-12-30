@@ -3,7 +3,6 @@ import { GameEnv } from "@openfront/shared/configuration/Env";
 import cluster, { Worker } from "cluster";
 import crypto from "crypto";
 import express from "express";
-import rateLimit from "express-rate-limit";
 import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -30,6 +29,7 @@ import { logger } from "./Logger";
 import { MapPlaylist } from "./MapPlaylist";
 import { fetchMapWeights, MAP_WEIGHTS_POLL_MS } from "./MapWeights";
 import { MasterLobbyService } from "./MasterLobbyService";
+import { masterRateLimit } from "./MasterRateLimit";
 import { startMatchmaking } from "./matchmaking/service";
 import { setNoStoreHeaders } from "./NoStoreHeaders";
 import { registerPlayerProfileRoute } from "./PlayerProfileRoute";
@@ -62,12 +62,7 @@ const __dirname = path.dirname(__filename);
 
 // Before the routes: middleware added after them never runs for their paths.
 app.set("trust proxy", TRUSTED_PROXY_HOPS);
-app.use(
-  rateLimit({
-    windowMs: 1000, // 1 second
-    max: 20, // 20 requests per IP per second
-  }),
-);
+app.use(masterRateLimit());
 
 app.use("/api", (_req, res, next) => {
   setNoStoreHeaders(res);
