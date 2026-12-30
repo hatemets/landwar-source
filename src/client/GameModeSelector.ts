@@ -4,10 +4,12 @@ import { nextPrimeTime } from "@openfront/shared/PrimeTime";
 import { PublicGameInfo, PublicGames } from "@openfront/shared/WireSchemas";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, state } from "lit/decorators.js";
+import { repeat } from "lit/directives/repeat.js";
 import { track } from "./Analytics";
 import "./components/ConquestGlobe";
 import type { GlobeRegionSelectEvent } from "./components/ConquestGlobe";
 import { lobbyCard, mapAspectRatios } from "./components/LobbyCard";
+import { UpcomingCardMotion } from "./components/UpcomingCardMotion";
 import {
   MAP_REGIONS,
   mapRegions,
@@ -216,6 +218,11 @@ export class GameModeSelector extends LitElement {
     void showInGameAlert(translateText("update_available.message")).then(() => {
       reloadForUpdate();
     });
+  }
+
+  constructor() {
+    super();
+    this.addController(new UpcomingCardMotion(this));
   }
 
   createRenderRoot() {
@@ -600,20 +607,27 @@ export class GameModeSelector extends LitElement {
           ${
             featuredLobbies.length > 0
               ? html`<div class="menu-lobby-list">
-                  ${featuredLobbies.map((lobby) => {
-                    const config = lobby.gameConfig;
-                    const mode = config ? getGameModeLabel(config) : "";
-                    let subtitle =
-                      config?.nations === "disabled"
-                        ? mode
-                        : `${mode} · ${translateText("player_type.nation")}`;
-                    if (lobby.publicGameType === "primetime") {
-                      subtitle = `${translateText("public_lobby.prime_time")} · ${subtitle}`;
-                    }
-                    return html`<div class="min-w-0">
-                      ${this.renderLobbyCard(lobby, subtitle, heroHeight)}
-                    </div>`;
-                  })}
+                  ${repeat(
+                    featuredLobbies,
+                    (lobby) => lobby.gameID,
+                    (lobby) => {
+                      const config = lobby.gameConfig;
+                      const mode = config ? getGameModeLabel(config) : "";
+                      let subtitle =
+                        config?.nations === "disabled"
+                          ? mode
+                          : `${mode} · ${translateText("player_type.nation")}`;
+                      if (lobby.publicGameType === "primetime") {
+                        subtitle = `${translateText("public_lobby.prime_time")} · ${subtitle}`;
+                      }
+                      return html`<div
+                        class="min-w-0"
+                        data-upcoming-id=${lobby.gameID}
+                      >
+                        ${this.renderLobbyCard(lobby, subtitle, heroHeight)}
+                      </div>`;
+                    },
+                  )}
                 </div>`
               : this.lobbies === null
                 ? this.offlineForLobbies()
@@ -628,6 +642,11 @@ export class GameModeSelector extends LitElement {
                   ? this.renderNoOpenLobbies(heroHeight)
                   : nothing
           }
+          <div
+            class="menu-lobby-list menu-lobby-exits absolute inset-0 pointer-events-none"
+            inert
+            aria-hidden="true"
+          ></div>
         </div>
 
         <conquest-globe
