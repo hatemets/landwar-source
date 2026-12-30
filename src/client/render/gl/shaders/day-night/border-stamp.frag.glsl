@@ -43,7 +43,11 @@ void main() {
   float relation = borderData.a;        // 0.0=neutral, ~0.5=friendly, ~1.0=embargo
 
   bool isBorder = borderType > 0.25;
-  bool isHighlightBorder = borderType > 0.75 || (uHighlightOwner != 0u && owner == uHighlightOwner);
+  // The thickened hover ring, baked by BorderComputePass (not on huge maps).
+  bool isHighlightRing = borderType > 0.75;
+  // Any tile of the hovered player, interior included: this may only pick the
+  // stroke's color, never where it draws, or the whole territory gets filled.
+  bool isHovered = uHighlightOwner != 0u && owner == uHighlightOwner;
 
   // Coverage of the border stroke at this fragment.
   float alpha;
@@ -52,14 +56,17 @@ void main() {
     // along the smooth boundary, uBorderBand wide, anti-aliased on both
     // sides. In tile mode the tile flag decides, as before.
     bool sameOwnerRival = (so.rival & uint(OWNER_MASK)) == owner;
-    float inner = 1.0 - smoothstep(uBorderBand - aa, uBorderBand, so.edge);
+    // The hover ring continues inward, so leave no gap between it and the band.
+    float inner = isHighlightRing
+      ? 1.0
+      : 1.0 - smoothstep(uBorderBand - aa, uBorderBand, so.edge);
     float outer = so.rival == 0u ? smoothstep(0.0, aa, so.edge) : 1.0;
     alpha = !so.smoothed
       ? (isBorder ? 1.0 : 0.0)
       : (sameOwnerRival ? 0.0 : inner * outer);
   } else {
     // Interior cell: only the thickened hover highlight draws here.
-    alpha = isHighlightBorder ? 1.0 : 0.0;
+    alpha = isHighlightRing ? 1.0 : 0.0;
   }
   if (alpha <= 0.0) discard;
 
@@ -72,7 +79,7 @@ void main() {
     } else {
       float u = (float(owner) + 0.5) / float(PALETTE_SIZE);
       bc = texture(uPalette, vec2(u, 0.75)).rgb;
-      if (isHighlightBorder) {
+      if (isHighlightRing || isHovered) {
         bc = mix(bc, vec3(1.0), uHighlightBrighten);
       }
       // Relationship tint (applied BEFORE defense checkerboard, matching game)

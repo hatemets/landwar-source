@@ -252,7 +252,6 @@ export class GameModeSelector extends LitElement {
     );
     document.addEventListener("join-lobby", this.onJoinLobby);
     document.addEventListener("leave-lobby", this.onLeaveLobby);
-    window.addEventListener("resize", this.onResize);
     // Pick up the current value in case username-input validated before us.
     const usernameInput = document.querySelector(
       "username-input",
@@ -280,7 +279,6 @@ export class GameModeSelector extends LitElement {
     );
     document.removeEventListener("join-lobby", this.onJoinLobby);
     document.removeEventListener("leave-lobby", this.onLeaveLobby);
-    window.removeEventListener("resize", this.onResize);
     super.disconnectedCallback();
   }
 
@@ -323,50 +321,6 @@ export class GameModeSelector extends LitElement {
     if (e?.defaultPrevented) return;
     this.inLobby = true;
   };
-
-  private onResize = () => this.positionGlobe(false);
-
-  protected updated(): void {
-    this.positionGlobe(this.globePlaced);
-  }
-
-  // False until the globe has its first position, which is set without a
-  // transition so it does not slide in on page load.
-  private globePlaced = false;
-
-  /**
-   * While the lobby list loads, the globe sits centred under the "Upcoming"
-   * heading as the loading indicator. Once lobbies arrive (or the feed is
-   * known to be down) it slides back to its own column. Offsets use layout
-   * positions, which ignore the transform, so repeated calls are stable.
-   */
-  private positionGlobe(animate: boolean): void {
-    const globe = this.querySelector<HTMLElement>(".menu-globe");
-    const slot = this.querySelector<HTMLElement>(".menu-lobbies");
-    if (!globe || !slot) return;
-    const loading = this.lobbies === null && !this.offlineForLobbies();
-    // Under the "Upcoming" heading, which is the slot's first child.
-    const heading = slot.firstElementChild as HTMLElement | null;
-    const headingH = heading ? heading.offsetHeight + 8 : 0;
-    const dx = loading
-      ? slot.offsetLeft +
-        slot.offsetWidth / 2 -
-        (globe.offsetLeft + globe.offsetWidth / 2)
-      : 0;
-    const dy = loading ? slot.offsetTop + headingH - globe.offsetTop : 0;
-    const transform = `translate(${dx}px, ${dy}px)`;
-    // Over the empty lobby slot it sits on top, so it can still be dragged.
-    globe.classList.toggle("menu-globe--loading", loading);
-    if (!animate) {
-      globe.style.transition = "none";
-      globe.style.transform = transform;
-      void globe.offsetWidth; // commit before re-enabling the transition
-      globe.style.transition = "";
-      this.globePlaced = true;
-      return;
-    }
-    globe.style.transform = transform;
-  }
 
   private onLeaveLobby = () => {
     this.inLobby = false;
@@ -664,7 +618,7 @@ export class GameModeSelector extends LitElement {
               : this.lobbies === null
                 ? this.offlineForLobbies()
                   ? this.renderLobbiesUnavailable(heroHeight)
-                  : // The globe, centred over this slot, is the loading indicator.
+                  : // The globe beside this slot is the loading indicator.
                     html`<div
                       class=${heroHeight}
                       role="status"

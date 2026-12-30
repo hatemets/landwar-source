@@ -572,19 +572,23 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   aspect-ratio: 1;
   justify-self: center;
   pointer-events: none;
-  /* Slides between the loading spot over the lobby column and its own. */
-  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* The globe grows in place to its full size on its first drawn frame, when
+   <conquest-globe> takes the canvas's opacity-0 class off. */
+.menu-globe > canvas {
+  transition:
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.15s;
+}
+.menu-globe > canvas.opacity-0 {
+  transform: scale(0);
 }
 .menu-lobbies {
   position: relative;
   z-index: 1;
 }
-.menu-globe--loading {
-  position: relative;
-  z-index: 2;
-}
 @media (prefers-reduced-motion: reduce) {
-  .menu-globe {
+  .menu-globe > canvas {
     transition: none;
   }
 }
