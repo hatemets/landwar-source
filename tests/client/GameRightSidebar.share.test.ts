@@ -104,7 +104,7 @@ describe("GameRightSidebar share button", () => {
 
   function getShareButton(el: TestSidebar): HTMLElement | null {
     const img = el.renderRoot.querySelector<HTMLImageElement>(
-      'img[src*="ShareIconWhite"]',
+      'img[src*="NodesIconWhite"]',
     );
     return img ? (img.parentElement as HTMLElement) : null;
   }
@@ -121,6 +121,8 @@ describe("GameRightSidebar share button", () => {
 
     const img = shareBtn?.querySelector("img");
     expect(img).not.toBeNull();
+    // Content blockers hide images whose URL looks like a social share icon.
+    expect(img?.getAttribute("src")).not.toMatch(/share/i);
     expect(img?.getAttribute("alt")).toBe("");
     expect(img?.getAttribute("aria-hidden")).toBe("true");
 
@@ -140,7 +142,7 @@ describe("GameRightSidebar share button", () => {
     const shareIdx = buttons.findIndex(
       (b) =>
         b.tagName.toLowerCase() === "button" &&
-        b.querySelector('img[src*="ShareIconWhite"]'),
+        b.querySelector('img[src*="NodesIconWhite"]'),
     );
     const exitIdx = buttons.findIndex((b) =>
       b.querySelector('img[alt="exit"]'),
