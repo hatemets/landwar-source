@@ -11,4 +11,11 @@ export interface UIState {
    * `upgradeMultiplier` that land.
    */
   breakSams?: boolean;
+  /**
+   * Max mode, on until toggled off: every build and launch spends all the gold
+   * it can. A structure takes it all as levels.
+   */
+  buildMax?: boolean;
+  /** The same for the held unit only. Cleared when it is dropped. */
+  armedMax?: boolean;
 }

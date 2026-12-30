@@ -383,14 +383,17 @@ export class EngineConfig extends Config {
       case UnitType.HydrogenBomb:
         return this.costWrapper(() => 5_000_000, UnitType.HydrogenBomb);
       case UnitType.MIRV:
-        return (game: Game, player: Player) => {
+        return (game: Game, player: Player, extraUnits: number = 0) => {
           if (
             player.type() === PlayerType.Human &&
             this.hasInfiniteGoldFor(player)
           ) {
             return 0n;
           }
-          return MIRV_BASE_COST + BigInt(game.mirvsLaunched()) * 15_000_000n;
+          return (
+            MIRV_BASE_COST +
+            BigInt(game.mirvsLaunched() + extraUnits) * 15_000_000n
+          );
         };
       case UnitType.MissileSilo:
         return this.costWrapper(() => 1_000_000, UnitType.MissileSilo);

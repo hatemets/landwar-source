@@ -296,6 +296,31 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
     expect(preview.multiplier).toBe(1);
   });
 
+  test.each([
+    { canUpgrade: 7, expected: { unitTypes: [UnitType.City], unitId: 7 } },
+    { canUpgrade: false, expected: { tile: 43, maxLevel: true } },
+  ])(
+    "max mode puts all the gold into the clicked structure: %o",
+    ({ canUpgrade, expected }) => {
+      const { controller, emitted } = makeController(3, 4);
+      const c = controller as any;
+      c.uiState.buildMax = true;
+      c.game.myPlayer = () => ({
+        gold: () => 100n,
+        isAlive: () => true,
+        units: () => [],
+        alliances: () => [],
+      });
+      Object.assign(c.ghostUnit.buildableUnit, {
+        canUpgrade,
+        cost: 10n,
+        upgradeCosts: [10n, 20n, 30n],
+      });
+      c.requestConfirmStructure(new MouseUpEvent(0, 0));
+      expect(emitted[0]).toMatchObject(expected);
+    },
+  );
+
   test("a pending confirmation on an invalid held tile keeps the tool", async () => {
     const { controller, emitted } = makeController(3, 4);
     const c = controller as any;

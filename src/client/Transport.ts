@@ -91,9 +91,13 @@ export class SendUpgradeStructureIntentEvent implements GameEvent {
   ) {}
 }
 
-// Spends all gold on upgrades of `unitTypes`, spread equally (see max_upgrade).
+// Spends all gold on upgrades of `unitTypes`, spread equally, or all of it on
+// the one structure `unitId` names (see max_upgrade).
 export class SendMaxUpgradeIntentEvent implements GameEvent {
-  constructor(public readonly unitTypes: readonly UnitType[]) {}
+  constructor(
+    public readonly unitTypes: readonly UnitType[],
+    public readonly unitId?: number,
+  ) {}
 }
 
 export class SendAllianceRejectIntentEvent implements GameEvent {
@@ -150,6 +154,8 @@ export class BuildUnitIntentEvent implements GameEvent {
     public readonly tile: TileRef,
     public readonly rocketDirectionUp?: boolean,
     public readonly amount?: number,
+    // Structures: put the gold left after building into levels.
+    public readonly maxLevel?: boolean,
   ) {}
 }
 
@@ -970,7 +976,11 @@ export class Transport {
   private onSendMaxUpgradeIntent(event: SendMaxUpgradeIntentEvent) {
     const [first, ...rest] = event.unitTypes;
     if (first === undefined) return;
-    this.sendIntent({ type: "max_upgrade", units: [first, ...rest] });
+    this.sendIntent({
+      type: "max_upgrade",
+      units: [first, ...rest],
+      unitId: event.unitId,
+    });
   }
 
   private onSendTargetPlayerIntent(event: SendTargetPlayerIntentEvent) {
@@ -1036,6 +1046,7 @@ export class Transport {
       tile: event.tile,
       rocketDirectionUp: event.rocketDirectionUp,
       amount: event.amount,
+      maxLevel: event.maxLevel,
     });
   }
 

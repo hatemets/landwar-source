@@ -288,6 +288,8 @@ export interface Unit extends UnitLike {
   // SAMs & Missile Silos
   launch(): void;
   reloadMissile(): void;
+  /** Loads every slot fired at or before `firedBy`, in one update. */
+  reloadMissiles(firedBy: Tick): void;
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
   samLauncherState(): SamLauncherState | undefined;
@@ -448,7 +450,7 @@ export interface Player extends PlayerLike {
   upgradeUnit(unit: Unit): void;
   // Spends gold on upgrades of `types`, round-robin over every owned unit of
   // them, lowest level first. Returns the number of levels bought.
-  maxUpgradeUnits(types: readonly UnitType[]): number;
+  maxUpgradeUnits(types: readonly UnitType[], only?: Unit): number;
   captureUnit(unit: Unit): void;
 
   // Relations & Diplomacy

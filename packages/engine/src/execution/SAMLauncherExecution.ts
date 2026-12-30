@@ -424,16 +424,7 @@ export class SAMLauncherExecution implements Execution {
       this.player = this.sam.owner();
     }
 
-    while (this.sam.missileTimerQueue().length > 0) {
-      const frontTime = this.sam.missileTimerQueue()[0];
-      const cooldown =
-        this.mg.config().SAMCooldown() - (this.mg.ticks() - frontTime);
-
-      if (cooldown > 0) {
-        break;
-      }
-      this.sam.reloadMissile();
-    }
+    this.sam.reloadMissiles(this.mg.ticks() - this.mg.config().SAMCooldown());
     if (this.sam.isInCooldown()) {
       return;
     }

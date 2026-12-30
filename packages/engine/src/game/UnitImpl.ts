@@ -592,6 +592,15 @@ export class UnitImpl implements Unit {
     this.mg.addUpdate(this.toUpdate());
   }
 
+  reloadMissiles(firedBy: Tick): void {
+    const queue = this._missileTimerQueue;
+    let done = 0;
+    while (done < queue.length && queue[done] <= firedBy) done++;
+    if (done === 0) return;
+    queue.splice(0, done);
+    this.mg.addUpdate(this.toUpdate());
+  }
+
   setTargetTile(targetTile: TileRef | undefined) {
     this._targetTile = targetTile;
   }

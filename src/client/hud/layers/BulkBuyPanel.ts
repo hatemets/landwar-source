@@ -8,7 +8,7 @@ import { LitElement, html } from "lit";
 import { customElement, state } from "lit/decorators.js";
 import "../../components/OfIcon";
 import { Controller } from "../../Controller";
-import { BuildMaxWarshipsEvent } from "../../InputHandler";
+import { ArmMaxBuildEvent, BuildMaxWarshipsEvent } from "../../InputHandler";
 import { SendMaxUpgradeIntentEvent } from "../../Transport";
 import { translateText } from "../../Utils";
 import { GameView } from "../../view";
@@ -56,6 +56,8 @@ export class BulkBuyPanel extends LitElement implements Controller {
   // Warships owned, and whether one can be built (warships on, a port done).
   @state() private warships = 0;
   @state() private canBuildWarships = false;
+  // Loaded silo slots: the most MIRVs that can leave now.
+  @state() private readyMissiles = 0;
 
   private pending: Pending | null = null;
   private lastKey = "";
@@ -98,9 +100,11 @@ export class BulkBuyPanel extends LitElement implements Controller {
         .units(UnitType.Port)
         .some((p) => p.isActive() && !p.isUnderConstruction());
 
+    const readyMissiles = me.readyMissileCount();
+
     // Re-render only when something shown has changed.
     const gold = me.gold();
-    const key = `${gold}|${warships}|${canBuildWarships}|${rows.map((r) => `${r.count}:${r.levels}`).join(",")}`;
+    const key = `${gold}|${readyMissiles}|${warships}|${canBuildWarships}|${rows.map((r) => `${r.count}:${r.levels}`).join(",")}`;
     this.visible = true;
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -108,6 +112,7 @@ export class BulkBuyPanel extends LitElement implements Controller {
     this.gold = gold;
     this.warships = warships;
     this.canBuildWarships = canBuildWarships;
+    this.readyMissiles = readyMissiles;
   }
 
   private resolvePending(rows: Row[]) {
@@ -226,6 +231,27 @@ export class BulkBuyPanel extends LitElement implements Controller {
                   <span>${translateText("bulk_buy.max_warships")}</span>
                   <span class="text-xs tabular-nums text-atlas-paper/75"
                     >${this.warships}</span
+                  >
+                </button>`
+          }
+          ${
+            this.game.config().isUnitDisabled(UnitType.MIRV)
+              ? ""
+              : html`<button
+                  class=${BUY_ROW}
+                  data-max-mirvs
+                  ?disabled=${this.readyMissiles === 0}
+                  title=${translateText("bulk_buy.max_mirvs_desc")}
+                  @click=${() => {
+                    this.eventBus.emit(new ArmMaxBuildEvent(UnitType.MIRV));
+                    this.message = translateText("bulk_buy.pick_mirv_target");
+                  }}
+                >
+                  <span>${translateText("bulk_buy.max_mirvs")}</span>
+                  <span class="text-xs tabular-nums text-atlas-paper/75"
+                    >${translateText("bulk_buy.silos_ready", {
+                      amount: this.readyMissiles,
+                    })}</span
                   >
                 </button>`
           }

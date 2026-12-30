@@ -80,6 +80,12 @@ export class ParabolaUniversalPathFinder implements SteppingPathFinder<TileRef> 
       );
     }
     const curve = this.createCurve(from, to);
+    // A nuke asks for its whole path at launch and then flies it: keep the
+    // curve for next() instead of computing it a second time.
+    if (this.curve === null) {
+      this.curve = curve;
+      this.lastTo = to;
+    }
     return curve
       .getAllPoints()
       .map((p) => this.gameMap.ref(Math.floor(p.x), Math.floor(p.y)));

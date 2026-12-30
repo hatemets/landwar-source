@@ -7,6 +7,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import { favoriteSlotForKey } from "./EmojiKeys";
+import { MAX_NOW_KEYBINDS } from "./MaxBuild";
 import { Platform } from "./Platform";
 import { UIState } from "./UIState";
 import {
@@ -299,6 +300,24 @@ export class BuildMaxWarshipsEvent implements GameEvent {
   ) {}
 }
 
+/** Turns max mode on or off: builds and launches spend all they can. */
+export class ToggleBuildMaxEvent implements GameEvent {
+  constructor(public readonly buildMax: boolean) {}
+}
+
+/** Picks a unit with max mode on for it alone; the next click sends it. */
+export class ArmMaxBuildEvent implements GameEvent {
+  constructor(public readonly unit: PlayerBuildableUnitType) {}
+}
+
+/**
+ * Spends all the gold on one type right away. Structures: levels, spread over
+ * every one owned. Nukes: as many as possible, at the tile under the cursor.
+ */
+export class MaxNowEvent implements GameEvent {
+  constructor(public readonly unit: PlayerBuildableUnitType) {}
+}
+
 export class DoRetaliateAttackEvent implements GameEvent {}
 
 export class DoRequestAllianceEvent implements GameEvent {
@@ -468,6 +487,8 @@ export class InputHandler {
     this.eventBus.on(UnitSelectionEvent, this.onUnitSelection);
     this.eventBus.off(EmojiTableVisibleEvent, this.onEmojiTableVisible);
     this.eventBus.on(EmojiTableVisibleEvent, this.onEmojiTableVisible);
+    this.eventBus.off(ArmMaxBuildEvent, this.onArmMaxBuild);
+    this.eventBus.on(ArmMaxBuildEvent, this.onArmMaxBuild);
 
     this.initializePointerAndKeyboardEvents();
   }
@@ -594,6 +615,18 @@ export class InputHandler {
       () => this.eventBus.emit(new BuildMaxWarshipsEvent()),
       () => this.canUseBuildKeybinds(),
     );
+    this.addKeybindAndEvent(
+      this.keybinds.toggleBuildMax,
+      () => this.eventBus.emit(new ToggleBuildMaxEvent(!this.uiState.buildMax)),
+      () => this.canUseBuildKeybinds(),
+    );
+    for (const { key, type } of MAX_NOW_KEYBINDS) {
+      this.addKeybindAndEvent(
+        this.keybinds[key],
+        () => this.eventBus.emit(new MaxNowEvent(type)),
+        () => this.canUseBuildKeybinds(),
+      );
+    }
     this.addKeybindAndEvent(this.keybinds.retaliateAttack, () => {
       this.eventBus.emit(new DoRetaliateAttackEvent());
     });
@@ -1709,6 +1742,13 @@ export class InputHandler {
     this.eventBus.emit(new ContextMenuEvent(event.clientX, event.clientY));
   }
 
+  private onArmMaxBuild = (e: ArmMaxBuildEvent) => {
+    if (this.uiState.ghostStructure !== e.unit) {
+      this.setGhostStructure(e.unit, "GUIclick");
+    }
+    this.uiState.armedMax = true;
+  };
+
   public setGhostStructure(
     ghostStructure: PlayerBuildableUnitType | null,
     source: "increase" | "decrease" | "GUIclick" | "hotkey" = "hotkey",
@@ -1761,6 +1801,7 @@ export class InputHandler {
       }
     } else {
       this.uiState.upgradeMultiplier = 1;
+      this.uiState.armedMax = false;
       this.uiState.ghostStructure = ghostStructure;
     }
   }

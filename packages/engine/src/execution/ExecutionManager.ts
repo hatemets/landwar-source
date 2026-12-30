@@ -121,6 +121,7 @@ export class Executor {
           intent.tile,
           intent.rocketDirectionUp,
           intent.amount,
+          intent.maxLevel,
         );
       case "allianceExtension": {
         return new AllianceExtensionExecution(player, intent.recipient);
@@ -133,7 +134,7 @@ export class Executor {
           intent.amount,
         );
       case "max_upgrade":
-        return new MaxUpgradeExecution(player, intent.units);
+        return new MaxUpgradeExecution(player, intent.units, intent.unitId);
       case "delete_unit":
         return new DeleteUnitExecution(player, intent.unitId);
       case "quick_chat":

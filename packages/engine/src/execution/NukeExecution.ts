@@ -32,8 +32,12 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
-import { applyBlast, blastTiles } from "./NukeBlast";
+import { applyBlast, blastAlreadyLanded, blastTiles } from "./NukeBlast";
 import { nukeFlightTicks } from "./NukeSalvo";
+import { TickMemo } from "./utils/TickMemo";
+
+/** Who a launch at a tile breaks alliances with, shared by a whole salvo. */
+const brokenAlliances = new TickMemo<ReadonlySet<number>>();
 
 export class NukeExecution implements Execution {
   private active = true;
@@ -101,12 +105,21 @@ export class NukeExecution implements Execution {
 
     const magnitude = this.mg.config().nukeMagnitudes(this.nuke.type());
 
-    const playersToBreakAllianceWith = listNukeBreakAlliance({
-      game: this.mg,
-      targetTile: this.dst,
-      magnitude,
-      threshold: this.mg.config().nukeAllianceBreakThreshold(this.nuke.type()),
-    });
+    const key = `${this.nuke.type()}:${this.dst}`;
+    const playersToBreakAllianceWith =
+      brokenAlliances.get(this.mg, key) ??
+      brokenAlliances.set(
+        this.mg,
+        key,
+        listNukeBreakAlliance({
+          game: this.mg,
+          targetTile: this.dst,
+          magnitude,
+          threshold: this.mg
+            .config()
+            .nukeAllianceBreakThreshold(this.nuke.type()),
+        }),
+      );
 
     // Automatically reject incoming alliance requests.
     for (const incoming of this.player.incomingAllianceRequests()) {
@@ -358,14 +371,16 @@ export class NukeExecution implements Execution {
 
     const mg = this.mg;
     const magnitude = mg.config().nukeMagnitudes(this.nuke.type());
-    const tilesPerPlayers = applyBlast(
-      mg,
-      this.dst,
-      this.tilesToDestroy(),
-      this.nukeType,
-      magnitude.outer,
-      this.player,
-    );
+    const tilesPerPlayers = blastAlreadyLanded(mg, this.dst, this.nukeType)
+      ? new Map<Player, number>()
+      : applyBlast(
+          mg,
+          this.dst,
+          this.tilesToDestroy(),
+          this.nukeType,
+          magnitude.outer,
+          this.player,
+        );
 
     this.active = false;
     this.nuke.setReachedTarget();

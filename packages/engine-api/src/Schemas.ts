@@ -505,6 +505,9 @@ export const BuildUnitIntentSchema = z.object({
   tile: zb.uint(),
   rocketDirectionUp: z.boolean().optional(),
   amount: zb.uint({ min: 1, max: MAX_UPGRADE_AMOUNT }).optional(),
+  // Structures only: spend the gold left after building on levels of the new
+  // structure, in the same tick.
+  maxLevel: z.boolean().optional(),
 });
 
 export const UpgradeStructureIntentSchema = z.object({
@@ -516,10 +519,12 @@ export const UpgradeStructureIntentSchema = z.object({
 
 // Spends all gold on upgrades of the listed types in one intent, one level at
 // a time round-robin over every owned unit of them (lowest level first), so
-// the levels spread equally. The engine prices each level itself.
+// the levels spread equally. The engine prices each level itself. With a
+// `unitId`, only that structure is upgraded.
 export const MaxUpgradeIntentSchema = z.object({
   type: z.literal("max_upgrade"),
   units: z.array(z.enum(UnitType)).nonempty().max(BULK_UPGRADE_TYPES.length),
+  unitId: zb.uint().optional(),
 });
 
 export const CancelAttackIntentSchema = z.object({

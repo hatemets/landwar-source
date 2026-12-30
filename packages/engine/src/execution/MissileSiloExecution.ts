@@ -31,18 +31,10 @@ export class MissileSiloExecution implements Execution {
       return;
     }
 
-    // frontTime is the time the earliest missile fired.
-    const frontTime = this.silo.missileTimerQueue()[0];
-    if (frontTime === undefined) {
-      return;
-    }
-
-    const cooldown =
-      this.mg.config().SiloCooldown() - (this.mg.ticks() - frontTime);
-
-    if (cooldown <= 0) {
-      this.silo.reloadMissile();
-    }
+    // The queue holds firing times, earliest first. Load every slot that is
+    // done in one go: a salvo or a bulk upgrade fills many on one tick.
+    const lastLoaded = this.mg.ticks() - this.mg.config().SiloCooldown();
+    this.silo.reloadMissiles(lastLoaded);
   }
 
   isActive(): boolean {

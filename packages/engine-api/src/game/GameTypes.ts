@@ -202,6 +202,9 @@ export interface PublicGameModifiers {
 // schemas' max). Also the length of BuildableUnit.upgradeCosts.
 export const MAX_UPGRADE_AMOUNT = 500;
 
+// Most MIRVs one send launches: each splits into 350 warheads.
+export const MAX_MIRVS_PER_SEND = 50;
+
 // Hard cap on levels one max_upgrade intent buys. It only binds when upgrades
 // are free (infinite gold), where "max" has no end.
 export const MAX_BULK_UPGRADE_LEVELS = 10_000;
@@ -434,9 +437,14 @@ export function maxBulkAmount(bu: BuildableUnit, gold: Gold): number {
   return max;
 }
 
-// Nukes sent in bulk (build_unit `amount`): each send flies as one salvo
-// per silo. MIRVs always go one at a time.
+// Nukes sent in bulk (build_unit `amount`). Atom and hydrogen bombs fly as one
+// salvo per silo; each MIRV of a send aims its warheads on its own.
 export function isStackableNukeType(type: UnitType): boolean {
+  return isSalvoNukeType(type) || type === UnitType.MIRV;
+}
+
+// Bombs that fly as salvos and can be sized to break SAMs.
+export function isSalvoNukeType(type: UnitType): boolean {
   return type === UnitType.AtomBomb || type === UnitType.HydrogenBomb;
 }
 

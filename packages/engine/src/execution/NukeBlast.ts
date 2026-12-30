@@ -19,6 +19,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { TickMemo } from "./utils/TickMemo";
 
 const SPRITE_RADIUS = 16;
 
@@ -30,6 +31,29 @@ const BLAST_PROOF_TYPES: ReadonlySet<UnitType> = new Set([
   UnitType.MIRV,
   UnitType.SAMMissile,
 ]);
+
+const BLAST_VULNERABLE_TYPES: readonly UnitType[] = Object.values(
+  UnitType,
+).filter((t) => !BLAST_PROOF_TYPES.has(t));
+
+const landedBlasts = new TickMemo<true>();
+
+/**
+ * Records a bomb of `type` landing at `center` on this tick, and returns
+ * whether one like it already has. A salvo lands all its bombs on one tile at
+ * once: the first destroys everything the others could, so they skip the
+ * blast. Hundreds of full blasts on one tick would freeze every client.
+ */
+export function blastAlreadyLanded(
+  mg: Game,
+  center: TileRef,
+  type: NukeType,
+): boolean {
+  const key = `${type}:${center}`;
+  if (landedBlasts.get(mg, key)) return true;
+  landedBlasts.set(mg, key, true);
+  return false;
+}
 
 /** The tiles a blast of this magnitude at `center` destroys. */
 export function blastTiles(
@@ -183,9 +207,14 @@ export function applyBlast(
   }
 
   const outer2 = outer * outer;
-  for (const unit of mg.units()) {
-    if (BLAST_PROOF_TYPES.has(unit.type())) continue;
-    if (mg.euclideanDistSquared(center, unit.tile()) >= outer2) continue;
+  // Through the unit grid: a MIRV salvo lands thousands of warheads while
+  // thousands more fly, and a walk over all of them for each would add up.
+  const hit = mg
+    .nearbyUnits(center, outer, BLAST_VULNERABLE_TYPES, undefined, true)
+    .filter(({ distSquared }) => distSquared < outer2)
+    .map(({ unit }) => unit)
+    .sort((a, b) => a.id() - b.id());
+  for (const unit of hit) {
     // treatAFKFriendly matches warship targeting: a disconnected
     // teammate's or ally's units are still not kills.
     const killer =
@@ -205,12 +234,9 @@ export function applyBlast(
 
 function redrawBuildings(mg: Game, center: TileRef, range: number) {
   const rangeSquared = range * range;
-  for (const unit of mg.units()) {
-    if (Structures.has(unit.type())) {
-      if (mg.euclideanDistSquared(center, unit.tile()) < rangeSquared) {
-        unit.touch();
-      }
-    }
+  const near = mg.nearbyUnits(center, range, Structures.types, undefined, true);
+  for (const { unit, distSquared } of near) {
+    if (distSquared < rangeSquared) unit.touch();
   }
 }
 

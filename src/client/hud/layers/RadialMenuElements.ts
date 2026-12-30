@@ -3,8 +3,8 @@ import {
   AllPlayers,
   BuildableAttacks,
   bulkCost,
+  isSalvoNukeType,
   isStackableNukeType,
-  maxBulkAmount,
   NUKE_BULK_STEPS,
   PlayerActions,
   PlayerBuildableUnitType,
@@ -18,6 +18,7 @@ import { renderNumber } from "@openfront/engine-lib/Format";
 import { findClosestBy } from "@openfront/engine-lib/Util";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import { breakSamsSizing } from "../../controllers/SalvoPlanner";
+import { isMaxBuild, maxLevels, maxSend } from "../../MaxBuild";
 import { UIState } from "../../UIState";
 import { translateText } from "../../Utils";
 import { GameView, PlayerView } from "../../view";
@@ -31,6 +32,7 @@ import { TooltipItem } from "./RadialMenu";
 import { EventBus } from "@openfront/shared/EventBus";
 import {
   BuildUnitIntentEvent,
+  SendMaxUpgradeIntentEvent,
   SendUpgradeStructureIntentEvent,
 } from "../../Transport";
 const allianceIcon = assetUrl("images/AllianceIconWhite.svg");
@@ -534,7 +536,9 @@ function createMenuElements(
             item.unitType === UnitType.Warship &&
             buildableUnit.canBuild !== false;
           const isStackableBuild = isStackableNuke || isStackableWarship;
+          // Max mode sends the largest amount right away (see action).
           if (
+            isMaxBuild(params.uiState) ||
             (params.uiState?.preventStacking && !isStackableBuild) ||
             (buildableUnit.canUpgrade === false && !isStackableBuild) ||
             !params.buildMenu.canBuildOrUpgrade(item)
@@ -550,10 +554,12 @@ function createMenuElements(
           // return no submenu so the click falls through to an immediate x1
           // (see action below).
           const myPlayer = params.game.myPlayer();
-          let maxAmount = maxBulkAmount(buildableUnit, myPlayer?.gold() ?? 0n);
-          if (isStackableNuke) {
-            maxAmount = Math.min(maxAmount, myPlayer?.readyMissileCount() ?? 0);
-          }
+          const max = !myPlayer
+            ? { levels: 0, cost: 0n }
+            : isStackableBuild
+              ? { levels: maxSend(buildableUnit, myPlayer), cost: null }
+              : maxLevels(buildableUnit, myPlayer.gold());
+          const maxAmount = max.levels;
           if (maxAmount <= 1) {
             return [];
           }
@@ -564,7 +570,10 @@ function createMenuElements(
           const amountSlots: MenuElement[] = slots.map((amount, i) => {
             const isMaxSlot = i === slots.length - 1;
             const executable = amount <= maxAmount;
-            const cost = bulkCost(buildableUnit, amount);
+            const cost =
+              isMaxSlot && max.cost !== null
+                ? max.cost
+                : bulkCost(buildableUnit, amount);
             return {
               id: isMaxSlot
                 ? `upgrade_${item.unitType}_max`
@@ -605,10 +614,18 @@ function createMenuElements(
                     new BuildUnitIntentEvent(
                       buildableUnit.type,
                       p.tile,
-                      isStackableNuke
+                      isSalvoNukeType(buildableUnit.type)
                         ? p.uiState?.rocketDirectionUp
                         : undefined,
                       amount,
+                    ),
+                  );
+                } else if (isMaxSlot) {
+                  // The engine spends whatever gold is there when it lands.
+                  p.eventBus.emit(
+                    new SendMaxUpgradeIntentEvent(
+                      [buildableUnit.type],
+                      buildableUnit.canUpgrade as number,
                     ),
                   );
                 } else {
@@ -624,7 +641,7 @@ function createMenuElements(
               },
             };
           });
-          if (!isStackableNuke) return amountSlots;
+          if (!isSalvoNukeType(item.unitType)) return amountSlots;
           return [
             ...amountSlots,
             breakSamsSlot(params, buildableUnit.type, maxAmount),
@@ -638,15 +655,21 @@ function createMenuElements(
             return;
           }
           if (params.buildMenu.canBuildOrUpgrade(item)) {
+            const max = isMaxBuild(params.uiState);
             if (
               buildableUnit.canUpgrade !== false &&
               !params.uiState?.preventStacking
             ) {
               params.eventBus.emit(
-                new SendUpgradeStructureIntentEvent(
-                  buildableUnit.canUpgrade,
-                  buildableUnit.type,
-                ),
+                max
+                  ? new SendMaxUpgradeIntentEvent(
+                      [buildableUnit.type],
+                      buildableUnit.canUpgrade,
+                    )
+                  : new SendUpgradeStructureIntentEvent(
+                      buildableUnit.canUpgrade,
+                      buildableUnit.type,
+                    ),
               );
             } else if (buildableUnit.canBuild !== false) {
               const rocketDirectionUp =
@@ -654,11 +677,19 @@ function createMenuElements(
                 item.unitType === UnitType.HydrogenBomb
                   ? params.uiState?.rocketDirectionUp
                   : undefined;
+              const isStructure = Structures.has(buildableUnit.type);
+              const me = max ? params.game.myPlayer() : null;
+              const amount =
+                !isStructure && me !== null
+                  ? Math.max(1, maxSend(buildableUnit, me))
+                  : undefined;
               params.eventBus.emit(
                 new BuildUnitIntentEvent(
                   buildableUnit.type,
                   params.tile,
                   rocketDirectionUp,
+                  amount,
+                  max && isStructure ? true : undefined,
                 ),
               );
             }

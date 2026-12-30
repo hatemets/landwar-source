@@ -10,6 +10,7 @@ import {
   GameType,
   Gold,
   MAX_BULK_UPGRADE_LEVELS,
+  MAX_MIRVS_PER_SEND,
   MAX_UPGRADE_AMOUNT,
   PlayerBuildable,
   PlayerBuildableUnitType,
@@ -1552,14 +1553,14 @@ export class PlayerImpl implements Player {
     this.recordUnitConstructed(unit.type());
   }
 
-  maxUpgradeUnits(types: readonly UnitType[]): number {
+  maxUpgradeUnits(types: readonly UnitType[], only?: Unit): number {
     const mg = this.mg;
     const config = mg.config();
     const wanted = types.filter(
       (t) => this.canUpgradeUnitType(t) && !config.isUnitDisabled(t),
     );
     if (wanted.length === 0 || !this.isAlive()) return 0;
-    const units = this._units
+    const units = (only === undefined ? this._units : [only])
       .filter((u) => wanted.includes(u.type()) && this.isUnitValidToUpgrade(u))
       .sort((a, b) => a.level() - b.level() || a.id() - b.id());
 
@@ -1648,20 +1649,30 @@ export class PlayerImpl implements Player {
       const buildNew =
         canBuild !== false && (canUpgrade === false || includeBuildPreview);
 
-      // Cumulative bulk totals. Each upgrade (or new warship) raises the
+      // Cumulative bulk totals. Each upgrade, new structure level, warship or MIRV raises the
       // constructed count, so step n costs the same as if the player already
       // had n extra units — cost(mg, this, n).
       let upgradeCosts: Gold[] | undefined;
       if (
         canUpgrade !== false ||
-        (u === UnitType.Warship && canBuild !== false)
+        (canBuild !== false &&
+          (u === UnitType.Warship ||
+            u === UnitType.MIRV ||
+            this.canUpgradeUnitType(u)))
       ) {
         // A capped structure ships only the levels it can still gain, so the
         // bulk menu never offers more (see maxBulkAmount).
         const steps =
           canUpgrade !== false
             ? Math.min(MAX_UPGRADE_AMOUNT, upgradeLevelsLeft)
-            : MAX_UPGRADE_AMOUNT;
+            : Structures.has(u)
+              ? Math.min(
+                  MAX_UPGRADE_AMOUNT,
+                  config.unitInfo(u).maxLevel ?? Infinity,
+                )
+              : u === UnitType.MIRV
+                ? MAX_MIRVS_PER_SEND
+                : MAX_UPGRADE_AMOUNT;
         upgradeCosts = new Array<Gold>(steps);
         let total = 0n;
         for (let n = 0; n < steps; n++) {

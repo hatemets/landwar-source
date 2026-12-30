@@ -1,5 +1,6 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
+  MAX_MIRVS_PER_SEND,
   MAX_UPGRADE_AMOUNT,
   Tick,
   UnitType,
@@ -67,6 +68,7 @@ export class ConstructionExecution implements Execution {
     private tile: TileRef,
     private rocketDirectionUp?: boolean,
     private amount?: number,
+    private maxLevel?: boolean,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -111,6 +113,11 @@ export class ConstructionExecution implements Execution {
         spawnTile,
         {},
       );
+      if (this.maxLevel) {
+        // Before the construction flag is set: levels are bought on finished
+        // structures only, and these come with the building.
+        this.player.maxUpgradeUnits([this.constructionType], this.structure);
+      }
       const duration = info.constructionDuration ?? 0;
       if (duration > 0) {
         this.structure.setUnderConstruction(true);
@@ -176,9 +183,15 @@ export class ConstructionExecution implements Execution {
         }
         break;
       }
-      case UnitType.MIRV:
-        this.mg.addExecution(new MirvExecution(player, this.tile));
+      case UnitType.MIRV: {
+        // Each MIRV pays its own escalating price when it launches; the ones
+        // without the gold or a loaded silo do not launch.
+        const count = Math.min(this.amount ?? 1, MAX_MIRVS_PER_SEND);
+        for (let i = 0; i < count; i++) {
+          this.mg.addExecution(new MirvExecution(player, this.tile, i));
+        }
         break;
+      }
       case UnitType.Warship: {
         // Each warship pays its own escalating price when it spawns; the
         // ones the player can no longer afford fail to spawn.
@@ -241,6 +254,7 @@ export class ConstructionExecution implements Execution {
       tile: this.tile,
       rocketDirectionUp: this.rocketDirectionUp,
       amount: this.amount,
+      maxLevel: this.maxLevel,
       structure: w.unitOrNull(this.structure),
       ticksUntilComplete: this.ticksUntilComplete,
     });
@@ -254,6 +268,7 @@ export class ConstructionExecution implements Execution {
     this.tile = s.tile;
     this.rocketDirectionUp = s.rocketDirectionUp;
     this.amount = s.amount;
+    this.maxLevel = s.maxLevel;
     this.structure = r.unitOrNull(s.structure);
     this.ticksUntilComplete = s.ticksUntilComplete as Tick;
   }
@@ -269,6 +284,7 @@ const ConstructionStateSchema = z.object({
   rocketDirectionUp: z.boolean().optional(),
   // As BuildUnitIntentSchema bounds it: a bomb build launches this many.
   amount: zInt().min(1).max(MAX_UPGRADE_AMOUNT).optional(),
+  maxLevel: z.boolean().optional(),
   structure: zRef().nullable(),
   // Unset until a structure with a build time is placed.
   ticksUntilComplete: zInt().optional(),

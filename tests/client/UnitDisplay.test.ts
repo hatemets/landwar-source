@@ -10,6 +10,7 @@ import "../../src/client/hud/layers/UnitDisplay";
 import {
   ConfirmGhostStructureEvent,
   FORWARDED_TOUCH_CLICK,
+  ToggleBuildMaxEvent,
   ToggleStructureEvent,
   TouchGhostPlacementMoveEvent,
   TouchGhostPlacementSelectEvent,
@@ -1604,12 +1605,33 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
 });
 
 describe("UnitDisplay tiles", () => {
+  test("the MAX button turns max mode on and off", async () => {
+    const { display } = makeDisplay(UnitType.Port);
+    try {
+      await display.updateComplete;
+      const max = () =>
+        display.querySelector<HTMLButtonElement>("[data-build-max]")!;
+      expect(max().getAttribute("aria-pressed")).toBe("false");
+      const toggled = vi.fn();
+      display.eventBus.on(ToggleBuildMaxEvent, toggled);
+      max().click();
+      expect(toggled).toHaveBeenCalledWith(
+        expect.objectContaining({ buildMax: true }),
+      );
+      expect(display.uiState.buildMax).toBe(true);
+      await display.updateComplete;
+      expect(max().getAttribute("aria-pressed")).toBe("true");
+    } finally {
+      display.remove();
+    }
+  });
+
   test("each tile is named after its unit, with its count, and says whether it is armed", async () => {
     const { display } = makeDisplay(UnitType.Port);
     try {
       await display.updateComplete;
 
-      const tiles = display.querySelectorAll("button");
+      const tiles = display.querySelectorAll(".unit-display-grid button");
       expect(tiles).toHaveLength(BuildMenus.types.length);
       // The label replaces the tile's own text, so it carries the count.
       expect(tiles[0].getAttribute("aria-label")).toBe("unit_type.city, 0");

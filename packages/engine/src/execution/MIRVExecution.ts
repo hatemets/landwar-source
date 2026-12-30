@@ -43,6 +43,9 @@ import { NukeExecution } from "./NukeExecution";
 const RANGE = 1500;
 const MINIMUM_SPREAD = 55;
 const WARHEAD_COUNT = 350;
+// A send of many MIRVs launches this many per tick, so they don't all split
+// into warheads on the same tick.
+const LAUNCHES_PER_TICK = 5;
 
 export class MirvExecution implements Execution {
   private active = true;
@@ -90,14 +93,21 @@ export class MirvExecution implements Execution {
   private stagedTargets: TileRef[] = [];
   private warheadsSpawned = false;
   private warheadExecutions: NukeExecution[] = [];
+  private launchDelay: number;
 
   constructor(
     private player: Player,
     private dst: TileRef,
-  ) {}
+    /** Which MIRV of one send this is, so each picks its own targets. */
+    private salvoIndex: number = 0,
+  ) {
+    this.launchDelay = Math.floor(salvoIndex / LAUNCHES_PER_TICK);
+  }
 
   init(mg: Game, ticks: number): void {
-    this.random = new PseudoRandom(mg.ticks() + simpleHash(this.player.id()));
+    this.random = new PseudoRandom(
+      mg.ticks() + simpleHash(this.player.id()) + this.salvoIndex * 1_000_003,
+    );
     this.mg = mg;
     this.targetPlayer = this.mg.owner(this.dst);
     this.baseX = this.mg.x(this.dst);
@@ -113,6 +123,10 @@ export class MirvExecution implements Execution {
 
   tick(ticks: number): void {
     if (this.nuke === null) {
+      if (this.launchDelay > 0) {
+        this.launchDelay--;
+        return;
+      }
       const spawn = this.player.canBuild(UnitType.MIRV, this.dst);
       if (spawn === false) {
         console.warn(`cannot build MIRV`);
@@ -542,6 +556,8 @@ export class MirvExecution implements Execution {
       active: this.active,
       player: w.player(this.player),
       dst: this.dst,
+      salvoIndex: this.salvoIndex,
+      launchDelay: this.launchDelay,
       range: this.range,
       rangeSquared: this.rangeSquared,
       minimumSpread: this.minimumSpread,
@@ -592,6 +608,8 @@ export class MirvExecution implements Execution {
     this.active = s.active;
     this.player = r.player(s.player);
     this.dst = s.dst;
+    this.salvoIndex = s.salvoIndex;
+    this.launchDelay = s.launchDelay;
     this.range = s.range;
     this.rangeSquared = s.rangeSquared;
     this.minimumSpread = s.minimumSpread;
@@ -635,6 +653,8 @@ const MirvStateSchema = z.object({
   active: z.boolean(),
   player: zPlayerRef(),
   dst: zTile(),
+  salvoIndex: zInt().default(0),
+  launchDelay: zInt().default(0),
   range: zInt(),
   rangeSquared: zInt(),
   minimumSpread: zInt(),

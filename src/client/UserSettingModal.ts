@@ -1,3 +1,4 @@
+import { Structures } from "@openfront/engine-api/game/GameTypes";
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import { html, nothing, render } from "lit";
 import { customElement, state } from "lit/decorators.js";
@@ -6,6 +7,7 @@ import {
   resolveKeybindLabel,
   translateText,
 } from "../client/Utils";
+import { MAX_NOW_KEYBINDS } from "./MaxBuild";
 // This type is erased at runtime; retain the import to register the setting.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./components/baseComponents/setting/SettingKeybind";
@@ -1100,6 +1102,35 @@ export class UserSettingModal extends BaseModal {
         .display=${this.getKeyChar("buildMIRV")}
         @change=${this.handleKeybindChange}
       ></setting-keybind>
+
+      <setting-keybind
+        action="toggleBuildMax"
+        label=${translateText("user_setting.toggle_build_max")}
+        description=${translateText("user_setting.toggle_build_max_desc")}
+        defaultKey=${this.defaultKeybinds.toggleBuildMax}
+        .value=${this.getKeyValue("toggleBuildMax")}
+        .display=${this.getKeyChar("toggleBuildMax")}
+        @change=${this.handleKeybindChange}
+      ></setting-keybind>
+
+      ${MAX_NOW_KEYBINDS.map(
+        ({ key: action, type, name }) =>
+          html`<setting-keybind
+            action=${action}
+            label=${translateText("user_setting.max_unit", {
+              unit: translateText(name),
+            })}
+            description=${translateText(
+              Structures.has(type)
+                ? "user_setting.max_structures_desc"
+                : "user_setting.max_nukes_desc",
+            )}
+            defaultKey=${this.defaultKeybinds[action]}
+            .value=${this.getKeyValue(action)}
+            .display=${this.getKeyChar(action)}
+            @change=${this.handleKeybindChange}
+          ></setting-keybind>`,
+      )}
 
       <setting-keybind
         action="buildScrollModifier"

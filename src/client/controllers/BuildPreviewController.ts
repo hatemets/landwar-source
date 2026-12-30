@@ -12,6 +12,7 @@ import {
   BuildableUnit,
   bulkCost,
   Cell,
+  isSalvoNukeType,
   isStackableNukeType,
   maxBulkAmount,
   PlayerBuildableUnitType,
@@ -26,6 +27,7 @@ import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import {
   ConfirmGhostStructureEvent,
+  MaxNowEvent,
   MouseMoveEvent,
   MouseUpEvent,
   TouchGhostPlacementDragStartEvent,
@@ -34,6 +36,7 @@ import {
   TouchGhostPlacementSelectEvent,
   ToggleStructureEvent,
 } from "../InputHandler";
+import { isMaxBuild, maxLevels, maxSend } from "../MaxBuild";
 import type { MapRenderer } from "../render/gl";
 import {
   buildNukeTrajectory,
@@ -43,12 +46,13 @@ import type { GhostPreviewData, RangeWarning } from "../render/types";
 import { TransformHandler } from "../TransformHandler";
 import {
   BuildUnitIntentEvent,
+  SendMaxUpgradeIntentEvent,
   SendUpgradeStructureIntentEvent,
 } from "../Transport";
 import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
 import { showToast, translateText } from "../Utils";
-import { GameView } from "../view";
+import { GameView, PlayerView } from "../view";
 import {
   breakSamsSizing,
   samThreatensNukePreview,
@@ -58,6 +62,11 @@ import {
 /** True for nuke types (AtomBomb, HydrogenBomb): ghost is preserved after placement so user can place multiple or keep selection (Enter/key confirm). */
 export function shouldPreserveGhostAfterBuild(unitType: UnitType): boolean {
   return unitType === UnitType.AtomBomb || unitType === UnitType.HydrogenBomb;
+}
+
+/** Units one send can hold many of: nukes and warships. */
+function isBulkSend(unitType: UnitType): boolean {
+  return isStackableNukeType(unitType) || unitType === UnitType.Warship;
 }
 
 function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
@@ -315,6 +324,7 @@ export class BuildPreviewController implements Controller {
 
   init() {
     this.eventBus.on(MouseMoveEvent, (e) => this.moveGhost(e));
+    this.eventBus.on(MaxNowEvent, (e) => this.maxNow(e.unit));
     this.eventBus.on(MouseUpEvent, (e) => this.requestConfirmStructure(e));
     this.eventBus.on(TouchGhostPlacementEvent, (e) =>
       this.handleTouchPlacement(e),
@@ -906,16 +916,14 @@ export class BuildPreviewController implements Controller {
     canAfford: boolean;
     breakSams?: number;
   } {
+    if (myPlayer?.isAlive() && isMaxBuild(this.uiState)) {
+      return this.maxAffordability(myPlayer, u);
+    }
     const isNuke = isStackableNukeType(u.type);
     const sizing =
       isNuke && u.canBuild !== false ? this.breakSamsFor(u, tileRef) : null;
-    const multiplier =
-      sizing !== null
-        ? sizing.amount
-        : u.canUpgrade !== false || isNuke
-          ? (this.uiState.upgradeMultiplier ?? 1)
-          : 1;
-    const cost = bulkCost(u, multiplier);
+    const multiplier = sizing !== null ? sizing.amount : this.sendAmount(u);
+    const cost = multiplier === 1 ? u.cost : bulkCost(u, multiplier);
     const breakSams = sizing?.interceptions;
     // Spectators and dead players only preview: nothing is affordable.
     if (!myPlayer?.isAlive()) {
@@ -929,6 +937,88 @@ export class BuildPreviewController implements Controller {
     return { cost: Number(cost), multiplier, canAfford, breakSams };
   }
 
+  /** What max mode buys of `u` now. With nothing affordable, one and its price. */
+  private maxAffordability(
+    myPlayer: PlayerView,
+    u: BuildableUnit,
+  ): { cost: number; multiplier: number; canAfford: boolean } {
+    const { levels, cost } = isBulkSend(u.type)
+      ? { levels: maxSend(u, myPlayer), cost: null }
+      : maxLevels(u, myPlayer.gold());
+    const multiplier = Math.max(1, levels);
+    return {
+      cost: Number(
+        levels > 0 && cost !== null ? cost : bulkCost(u, multiplier),
+      ),
+      multiplier,
+      canAfford: levels > 0,
+    };
+  }
+
+  /** The chosen multiplier, for what it applies to: upgrades and bulk sends. */
+  private sendAmount(u: BuildableUnit): number {
+    if (u.canUpgrade === false && !isBulkSend(u.type)) return 1;
+    return Math.min(
+      this.uiState.upgradeMultiplier || 1,
+      u.upgradeCosts?.length ?? Infinity,
+    );
+  }
+
+  /** The max keybinds: no ghost, and nukes go to the tile under the cursor. */
+  private maxNow(type: PlayerBuildableUnitType): void {
+    const myPlayer = this.game.myPlayer();
+    if (!myPlayer?.isAlive()) return;
+    if (Structures.has(type)) {
+      this.eventBus.emit(new SendMaxUpgradeIntentEvent([type]));
+      return;
+    }
+    const tile = this.getHoveredTile();
+    if (tile === undefined) return;
+    myPlayer
+      .buildables(tile, [type], false)
+      .then((buildables) => {
+        const unit = buildables.find((b) => b.type === type);
+        if (unit === undefined || unit.canBuild === false) return;
+        if (this.shouldBlockRecentAllyNuke(tile, type)) return;
+        this.sendMax(unit, tile);
+      })
+      .catch((error) => console.error("Failed to launch max nukes:", error));
+  }
+
+  /** Sends the most of `unit` the player can pay for. False when that's none. */
+  private sendMax(unit: BuildableUnit, tile: TileRef): boolean {
+    const myPlayer = this.game.myPlayer();
+    if (!myPlayer) return false;
+    if (!isBulkSend(unit.type)) {
+      this.eventBus.emit(
+        unit.canUpgrade !== false
+          ? new SendMaxUpgradeIntentEvent([unit.type], unit.canUpgrade)
+          : new BuildUnitIntentEvent(
+              unit.type,
+              tile,
+              undefined,
+              undefined,
+              true,
+            ),
+      );
+      return true;
+    }
+    const amount = maxSend(unit, myPlayer);
+    if (amount < 1) {
+      showToast(translateText("bulk_buy.nothing_to_send"), "red");
+      return false;
+    }
+    this.eventBus.emit(
+      new BuildUnitIntentEvent(
+        unit.type,
+        tile,
+        isSalvoNukeType(unit.type) ? this.uiState.rocketDirectionUp : undefined,
+        amount,
+      ),
+    );
+    return true;
+  }
+
   /**
    * With Break SAMs on, the send that exhausts the SAMs on the way to `tile`
    * and lands the chosen multiplier. Cached per tile, tick and inputs.
@@ -937,7 +1027,7 @@ export class BuildPreviewController implements Controller {
     u: BuildableUnit,
     tileRef: TileRef,
   ): BreakSamsSizing | null {
-    if (!this.uiState.breakSams) return null;
+    if (!this.uiState.breakSams || !isSalvoNukeType(u.type)) return null;
     const myPlayer = this.game.myPlayer();
     if (myPlayer === null) return null;
     const extra = this.uiState.upgradeMultiplier || 1;
@@ -1043,7 +1133,7 @@ export class BuildPreviewController implements Controller {
   ): BuildableUnit | null {
     if (!buildableUnit) return null;
     return preventStacking
-      ? { ...buildableUnit, canUpgrade: false, upgradeCosts: undefined }
+      ? { ...buildableUnit, canUpgrade: false }
       : buildableUnit;
   }
 
@@ -1234,14 +1324,19 @@ export class BuildPreviewController implements Controller {
   ) {
     const unit = this.effectiveBuildableUnit(preventStacking, validatedUnit);
     if (!unit || (unit.canBuild === false && unit.canUpgrade === false)) return;
+    const max = isMaxBuild(this.uiState);
     if (unit.canUpgrade !== false) {
-      this.eventBus.emit(
-        new SendUpgradeStructureIntentEvent(
-          unit.canUpgrade,
-          unit.type,
-          this.uiState.upgradeMultiplier || 1,
-        ),
-      );
+      if (max) {
+        this.sendMax(unit, targetTile);
+      } else {
+        this.eventBus.emit(
+          new SendUpgradeStructureIntentEvent(
+            unit.canUpgrade,
+            unit.type,
+            this.sendAmount(unit),
+          ),
+        );
+      }
       this.removeGhostStructure();
     } else if (unit.canBuild !== false) {
       const unitType = unit.type;
@@ -1251,13 +1346,21 @@ export class BuildPreviewController implements Controller {
         return;
       }
 
-      const isNuke = isStackableNukeType(unitType);
+      if (max) {
+        const sent = this.sendMax(unit, targetTile);
+        // A launch with no gold or loaded silo keeps the ghost for a retry.
+        if (endsPlacement || (sent && !shouldPreserveGhostAfterBuild(unitType)))
+          this.removeGhostStructure();
+        return;
+      }
+
+      const isBulk = isBulkSend(unitType);
       const rocketDirectionUp =
         unitType === UnitType.AtomBomb || unitType === UnitType.HydrogenBomb
           ? this.uiState.rocketDirectionUp
           : undefined;
       let amount: number | undefined = undefined;
-      if (isNuke) {
+      if (isBulk) {
         const sizing = this.breakSamsFor(unit, targetTile);
         if (sizing !== null && !sizing.canBreak) {
           // Not enough loaded silos or gold to break these SAMs.
@@ -1270,7 +1373,7 @@ export class BuildPreviewController implements Controller {
           if (endsPlacement) this.removeGhostStructure();
           return;
         }
-        amount = sizing?.amount ?? (this.uiState.upgradeMultiplier || 1);
+        amount = sizing?.amount ?? this.sendAmount(unit);
         if (amount <= 0) return;
       }
       this.eventBus.emit(
@@ -1520,6 +1623,7 @@ export class BuildPreviewController implements Controller {
     this.touchPlacementMode = false;
     this.clearGhostStructure();
     this.uiState.ghostStructure = null;
+    this.uiState.armedMax = false;
     if (hadGhost) this.eventBus.emit(new ToggleStructureEvent(null));
   }
 

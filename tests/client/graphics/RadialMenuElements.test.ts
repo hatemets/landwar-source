@@ -593,7 +593,7 @@ describe("RadialMenuElements", () => {
       ]);
       options[3].action!(mockParams);
       expect(mockParams.eventBus.emit).toHaveBeenLastCalledWith(
-        expect.objectContaining({ amount: 4 }),
+        expect.objectContaining({ unitTypes: [UnitType.City], unitId: 123 }),
       );
 
       // The full x5 total: the x5 slot becomes executable.

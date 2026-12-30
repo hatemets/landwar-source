@@ -5,8 +5,10 @@ import {
 } from "@openfront/engine-api/Schemas";
 import { RateLimiter } from "limiter";
 
-const INTENTS_PER_SECOND = 10;
-const INTENTS_PER_MINUTE = 150;
+// High-gold games are played fast: a limit here silently drops a build or a
+// launch, so it sits well above what a player can click and only stops floods.
+const INTENTS_PER_SECOND = 40;
+const INTENTS_PER_MINUTE = 1200;
 // Largest size of any intent except the variable-length ones below.
 const BASE_INTENT_SIZE = 2000;
 // The largest legal variable-length intent is a move_warship with the most

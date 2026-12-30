@@ -15,6 +15,7 @@ import { Controller } from "../../Controller";
 import {
   ConfirmGhostStructureEvent,
   InputHandler,
+  ToggleBuildMaxEvent,
   ToggleStructureEvent,
   TouchGhostPlacementMoveEvent,
   TouchGhostPlacementSelectEvent,
@@ -50,7 +51,7 @@ type UnitDetails = {
 // Keep a real border for the tutorial's highlight. On short portrait screens
 // the eleven tiles shrink to keep more of them in view.
 const TILE =
-  "relative flex w-full items-center justify-center rounded-sm border cursor-pointer h-8 lg:min-w-10 lg:px-0.5 side-bar:h-[clamp(2rem,calc((100dvh/var(--hud-zoom,1)-6.75rem)/11),2.75rem)] side-bar:min-w-9 focus-visible:outline-2 focus-visible:-outline-offset-2 motion-safe:transition-colors";
+  "relative flex w-full items-center justify-center rounded-sm border cursor-pointer h-8 lg:min-w-10 lg:px-0.5 side-bar:h-[clamp(2rem,calc((100dvh/var(--hud-zoom,1)-6.75rem)/12),2.75rem)] side-bar:min-w-9 focus-visible:outline-2 focus-visible:-outline-offset-2 motion-safe:transition-colors";
 const TILE_SELECTION = {
   idle: "border-transparent bg-atlas-ink text-atlas-paper focus-visible:outline-atlas-paper pointer-fine:hover:bg-atlas-raised active:bg-atlas-raised",
   selected:
@@ -174,6 +175,11 @@ export class UnitDisplay extends LitElement implements Controller {
     const userSettings = new UserSettings();
 
     this.keybinds = userSettings.parsedUserKeybinds();
+
+    this.eventBus?.on(ToggleBuildMaxEvent, (e) => {
+      this.uiState.buildMax = e.buildMax;
+      this.requestUpdate();
+    });
 
     this.tutorialMode = config.gameConfig().tutorial ?? false;
     // The bar is hidden on small screens, where the radial menu builds, but
@@ -717,6 +723,7 @@ export class UnitDisplay extends LitElement implements Controller {
       player.isAlive(),
       needs.hasSilo,
       this.uiState?.ghostStructure,
+      this.uiState?.buildMax,
       this._cities,
       this._factories,
       this._reactors,
@@ -764,106 +771,145 @@ export class UnitDisplay extends LitElement implements Controller {
         @contextmenu=${(event: Event) => event.preventDefault()}
       >
         <div
-          class="unit-display-scroll overflow-x-auto overflow-y-hidden overscroll-x-contain touch-none lg:overflow-visible side-bar:overflow-x-hidden side-bar:overflow-y-auto side-bar:overscroll-y-contain side-bar:max-h-[calc(100dvh/var(--hud-zoom,1)-5.5rem)]"
-          @scroll=${this.onScroll}
+          class="flex items-center gap-0.5 lg:justify-center lg:gap-0.75 side-bar:flex-col side-bar:items-stretch"
         >
+          ${this.renderMaxToggle()}
           <div
-            class="unit-display-grid grid gap-0.5 lg:gap-0.75 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
-            role="group"
-            aria-label=${translateText("user_setting.build_controls")}
+            class="unit-display-scroll min-w-0 flex-1 lg:flex-none overflow-x-auto overflow-y-hidden overscroll-x-contain touch-none lg:overflow-visible side-bar:overflow-x-hidden side-bar:overflow-y-auto side-bar:overscroll-y-contain side-bar:max-h-[calc(100dvh/var(--hud-zoom,1)-8.5rem)]"
+            @scroll=${this.onScroll}
           >
-            ${this.renderUnitItem(
-              "city",
-              this._cities,
-              UnitType.City,
-              "city",
-              this.getHotkey("buildCity", "Digit1"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "factory",
-              this._factories,
-              UnitType.Factory,
-              "factory",
-              this.getHotkey("buildFactory", "Digit2"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "reactor",
-              this._reactors,
-              UnitType.Reactor,
-              "reactor",
-              this.getHotkey("buildReactor", "KeyH"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "port",
-              this._port,
-              UnitType.Port,
-              "port",
-              this.getHotkey("buildPort", "Digit3"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "shield",
-              this._defensePost,
-              UnitType.DefensePost,
-              "defense_post",
-              this.getHotkey("buildDefensePost", "Digit4"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "missile-silo",
-              this._missileSilo,
-              UnitType.MissileSilo,
-              "missile_silo",
-              this.getHotkey("buildMissileSilo", "Digit5"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "sam-launcher",
-              this._samLauncher,
-              UnitType.SAMLauncher,
-              "sam_launcher",
-              this.getHotkey("buildSamLauncher", "Digit6"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "warship",
-              this._warships,
-              UnitType.Warship,
-              "warship",
-              this.getHotkey("buildWarship", "Digit7"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "atom-bomb",
-              null,
-              UnitType.AtomBomb,
-              "atom_bomb",
-              this.getHotkey("buildAtomBomb", "Digit8"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "hydrogen-bomb",
-              null,
-              UnitType.HydrogenBomb,
-              "hydrogen_bomb",
-              this.getHotkey("buildHydrogenBomb", "Digit9"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "mirv",
-              null,
-              UnitType.MIRV,
-              "mirv",
-              this.getHotkey("buildMIRV", "Digit0"),
-              needs,
-            )}
+            <div
+              class="unit-display-grid grid gap-0.5 lg:gap-0.75 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
+              role="group"
+              aria-label=${translateText("user_setting.build_controls")}
+            >
+              ${this.renderUnitItem(
+                "city",
+                this._cities,
+                UnitType.City,
+                "city",
+                this.getHotkey("buildCity", "Digit1"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "factory",
+                this._factories,
+                UnitType.Factory,
+                "factory",
+                this.getHotkey("buildFactory", "Digit2"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "reactor",
+                this._reactors,
+                UnitType.Reactor,
+                "reactor",
+                this.getHotkey("buildReactor", "KeyH"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "port",
+                this._port,
+                UnitType.Port,
+                "port",
+                this.getHotkey("buildPort", "Digit3"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "shield",
+                this._defensePost,
+                UnitType.DefensePost,
+                "defense_post",
+                this.getHotkey("buildDefensePost", "Digit4"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "missile-silo",
+                this._missileSilo,
+                UnitType.MissileSilo,
+                "missile_silo",
+                this.getHotkey("buildMissileSilo", "Digit5"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "sam-launcher",
+                this._samLauncher,
+                UnitType.SAMLauncher,
+                "sam_launcher",
+                this.getHotkey("buildSamLauncher", "Digit6"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "warship",
+                this._warships,
+                UnitType.Warship,
+                "warship",
+                this.getHotkey("buildWarship", "Digit7"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "atom-bomb",
+                null,
+                UnitType.AtomBomb,
+                "atom_bomb",
+                this.getHotkey("buildAtomBomb", "Digit8"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "hydrogen-bomb",
+                null,
+                UnitType.HydrogenBomb,
+                "hydrogen_bomb",
+                this.getHotkey("buildHydrogenBomb", "Digit9"),
+                needs,
+              )}
+              ${this.renderUnitItem(
+                "mirv",
+                null,
+                UnitType.MIRV,
+                "mirv",
+                this.getHotkey("buildMIRV", "Digit0"),
+                needs,
+              )}
+            </div>
           </div>
         </div>
         ${this.renderUnitTooltip(needs)}
       </div>
+    `;
+  }
+
+  // Max mode sits beside the bar's scroller, so it is in reach however far
+  // the units are scrolled. The tutorial has a single build: nothing to max.
+  private renderMaxToggle() {
+    if (this.tutorialMode) return nothing;
+    const on = this.uiState?.buildMax === true;
+    const hotkey = this.getHotkey("toggleBuildMax", "Backquote")
+      .replace("Backquote", "`")
+      .replace(/Digit|Key/, "")
+      .toUpperCase();
+    return html`
+      <button
+        type="button"
+        data-build-max
+        class="${TILE.replace("w-full", "w-11 side-bar:w-full")} ${TILE_SELECTION[on ? "selected" : "idle"]} shrink-0 text-xs font-bold"
+        aria-pressed=${on}
+        aria-label=${translateText("bulk_buy.max_mode")}
+        title=${translateText("bulk_buy.max_mode_desc")}
+        @click=${(event: MouseEvent) => {
+          if (event.detail > 0) (event.currentTarget as HTMLElement).blur();
+          this.eventBus?.emit(new ToggleBuildMaxEvent(!on));
+        }}
+        @keydown=${keepPressKeysFromGame}
+        @keyup=${keepPressKeysFromGame}
+      >
+        ${
+          hotkey
+            ? html`<span aria-hidden="true" class=${HOTKEY}>${hotkey}</span>`
+            : nothing
+        }
+        ${translateText("bulk_buy.max")}
+      </button>
     `;
   }
 

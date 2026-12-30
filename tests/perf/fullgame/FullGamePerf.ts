@@ -25,6 +25,7 @@
  *                        [--no-cpu-profile] [--no-exec-profile]
  *                        [--no-gc-profile] [--no-alloc-profile]
  *                        [--footprint] [--snapshot-at 0,2000,12000]
+ *                        [--gold 500]
  *
  * --footprint records the live heap (used heap after a forced full GC) at
  * every --window boundary; it requires NODE_OPTIONS=--expose-gc.
@@ -98,6 +99,8 @@ interface Options {
   footprint: boolean;
   snapshotAt: number[];
   waterNukes: boolean;
+  /** Gold multiplier; undefined keeps the default. */
+  gold: number | undefined;
 }
 
 function resolveMap(name: string): GameMapType {
@@ -129,6 +132,7 @@ function parseArgs(argv: string[]): Options {
     footprint: false,
     snapshotAt: [],
     waterNukes: false,
+    gold: undefined,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -185,6 +189,9 @@ function parseArgs(argv: string[]): Options {
       case "--water-nukes":
         opts.waterNukes = true;
         break;
+      case "--gold":
+        opts.gold = parseFloat(next());
+        break;
       default:
         throw new Error(`unknown argument: ${arg}`);
     }
@@ -235,6 +242,7 @@ async function main(): Promise<void> {
     instantBuild: false,
     randomSpawn: false,
     waterNukes: opts.waterNukes ? true : undefined,
+    goldMultiplier: opts.gold,
   };
   const gameStart: GameStartInfo = {
     gameID: opts.seed,
