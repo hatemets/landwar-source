@@ -55,6 +55,7 @@ import { rejoinOrClose } from "./Rejoin";
 import { ServerEnv } from "./ServerEnv";
 import { SingleplayerPresence } from "./SingleplayerPresence";
 import { applyStaticAssetCacheControl } from "./StaticAssetCache";
+import { ratingsForUser } from "./stats/queries";
 import { MAX_WEBSOCKET_PAYLOAD_BYTES } from "./WebSocketLimits";
 import { WorkerLobbyService } from "./WorkerLobbyService";
 import { stripWorkerPrefix } from "./WorkerPathPrefix";
@@ -428,10 +429,16 @@ export async function startWorker() {
           return;
         }
 
-        // An account gets its public id from the database. A guest has none.
+        // An account gets its public id, avatar, and FFA ELO from the database.
+        // A guest has none.
         let publicId: string | undefined;
+        let avatarUrl: string | undefined;
+        let ffaElo: number | undefined;
         if (isAccount) {
-          const user = await findUserById(db().db, persistentId);
+          const [user, ratings] = await Promise.all([
+            findUserById(db().db, persistentId),
+            ratingsForUser(db().db, persistentId),
+          ]);
           if (user === null) {
             log.warn("Unauthorized: join token names an unknown account", {
               persistentID: persistentId,
@@ -441,6 +448,8 @@ export async function startWorker() {
             return;
           }
           publicId = user.publicId;
+          avatarUrl = user.avatarUrl ?? undefined;
+          ffaElo = ratings.ffa?.elo;
         }
         if (isSocketClosed(ws)) {
           return;
@@ -489,6 +498,8 @@ export async function startWorker() {
           anonymized,
           hideClanTagInTeams,
           hideCard,
+          avatarUrl,
+          ffaElo,
         );
 
         const joinResult = gm.joinClient(client, clientMsg.gameID);

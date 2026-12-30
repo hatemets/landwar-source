@@ -9,6 +9,12 @@ import {
 import type { GameConfig } from "@openfront/engine-api/Schemas";
 import { html, type TemplateResult } from "lit";
 import { formatGameType as formatGameTypeBase } from "../components/baseComponents/stats/GameTypeLabels";
+import {
+  hideFloatingTooltip,
+  showFloatingTooltip,
+} from "../components/FloatingTooltip";
+import type { OfIconName } from "../components/OfIcon";
+import "../components/OfIcon";
 import { renderDuration, translateText } from "../Utils";
 
 export const FLAT_SETTING_TAG =
@@ -71,11 +77,11 @@ const millions = (gold: number) =>
 
 // Non-default settings worth surfacing, shared by the join modal (post-join
 // config view and open-lobby rows), the in-game menu and the custom-lobby
-// info tooltip on lobby cards. Pass null nationCount to skip the
-// numeric-nations default comparison (it needs the map's nation list).
+// info tooltip on lobby cards. Joined lobbies show live totals. Other views
+// compare custom nations with the map default when the manifest is available.
 export function notableLobbySettings(
   c: GameConfig,
-  nationCount: number | null,
+  counts: number | null | { players: number; nations: number },
 ): { label: string; value: string }[] {
   const isTeam = c.gameMode === GameMode.Team;
   const enabled = translateText("common.enabled");
@@ -214,10 +220,23 @@ export function notableLobbySettings(
         value: String(c.bots),
       });
   }
-  if (nationCount !== null) {
+  if (counts !== null && typeof counts === "object") {
+    items.push(
+      {
+        label: translateText("host_modal.players"),
+        value: String(counts.players),
+      },
+      {
+        label: translateText("host_modal.nation_players"),
+        value: String(counts.nations),
+      },
+    );
+    return items;
+  }
+  if (counts !== null) {
     const defaultNations = isCompact
-      ? Math.max(0, Math.floor(nationCount * 0.25))
-      : nationCount;
+      ? Math.max(0, Math.floor(counts * 0.25))
+      : counts;
     if (typeof c.nations === "number" && c.nations !== defaultNations)
       items.push({
         label: translateText("game_settings.nations"),
@@ -284,35 +303,66 @@ export function notableDisabledUnits(c: GameConfig): UnitType[] {
   );
 }
 
+const unitIcons: Partial<Record<UnitType, OfIconName>> = {
+  [UnitType.City]: "city",
+  [UnitType.Factory]: "factory",
+  [UnitType.DefensePost]: "shield",
+  [UnitType.Port]: "port",
+  [UnitType.Warship]: "warship",
+  [UnitType.TransportShip]: "boat",
+  [UnitType.TradeShip]: "trade",
+  [UnitType.MissileSilo]: "missile-silo",
+  [UnitType.SAMLauncher]: "sam-launcher",
+  [UnitType.AtomBomb]: "atom-bomb",
+  [UnitType.HydrogenBomb]: "hydrogen-bomb",
+  [UnitType.MIRV]: "mirv",
+};
+
 /** Disabled units in the join view, beside the game settings. */
-export function disabledUnitsTable(c: GameConfig): TemplateResult | null {
+export function disabledUnitIcons(c: GameConfig): TemplateResult | null {
   const units = notableDisabledUnits(c);
-  if (units.length === 0) return null;
-  return html`
-    <table data-disabled-units class="lobby-briefing__units w-full text-sm">
-      <caption>
-        ${translateText("private_lobby.disabled_units")}<span
-          >${units.length}</span
-        >
-      </caption>
-      <tbody>
-        ${units.map(
-          (unit) => html`
-            <tr>
-              <th scope="row">
-                ${
-                  DISABLED_UNIT_KEYS[unit]
-                    ? translateText(DISABLED_UNIT_KEYS[unit])
-                    : unit
-                }
-              </th>
-              <td>${translateText("common.disabled")}</td>
-            </tr>
-          `,
-        )}
-      </tbody>
-    </table>
-  `;
+  if (!units.length) return null;
+  const heading = translateText("private_lobby.disabled_units");
+  return html`<div data-disabled-units class="lobby-briefing__units text-sm">
+    <div>
+      ${heading}<span class="ml-2 text-[var(--field-muted)]"
+        >${units.length}</span
+      >
+    </div>
+    <ul class="mt-2 flex flex-wrap gap-2" aria-label=${heading}>
+      ${units.map((unit) => {
+        const name = DISABLED_UNIT_KEYS[unit]
+          ? translateText(DISABLED_UNIT_KEYS[unit])
+          : unit;
+        const icon = unitIcons[unit];
+        if (!icon) return html`<li>${name}</li>`;
+        const showName = (event: Event) =>
+          showFloatingTooltip(
+            event.currentTarget as HTMLElement,
+            html`${name}`,
+          );
+        return html`<li>
+          <button
+            type="button"
+            aria-label=${name}
+            @mouseenter=${showName}
+            @mouseleave=${hideFloatingTooltip}
+            @focus=${showName}
+            @blur=${hideFloatingTooltip}
+            @click=${showName}
+            @keydown=${(event: KeyboardEvent) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                hideFloatingTooltip();
+              }
+            }}
+          >
+            <of-icon name=${icon} size="22"></of-icon>
+          </button>
+        </li>`;
+      })}
+    </ul>
+  </div>`;
 }
 
 function renderModifierSection(

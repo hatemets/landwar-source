@@ -77,6 +77,8 @@ export class Client {
     public readonly anonymized: boolean = false,
     public readonly hideClanTagInTeams: boolean = false,
     public readonly hideCard: boolean = false,
+    public readonly avatarUrl: string | undefined = undefined,
+    public readonly ffaElo: number | undefined = undefined,
   ) {
     this.wireLevelBadge = packLevelBadge(levelBadge);
     this.spectatorReason = spectator ? "voluntary" : null;

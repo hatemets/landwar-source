@@ -194,13 +194,15 @@ const SERVER_MESSAGES: ServerMessage[] = [
       clients: [
         { clientID: P1, username: "alpha", clanTag: null, teamIndex: 0 },
         { clientID: P2, username: "bravo", clanTag: "XY", verified: true },
-        // Server-stamped card background, after levelBadge.
+        // Server-stamped card background, avatarUrl, and ffaElo, after levelBadge.
         {
           clientID: P3,
           username: "charlie",
           clanTag: null,
           levelBadge: 7,
           cardBackground: "bg_pacific",
+          avatarUrl: "https://example.com/charlie.png",
+          ffaElo: 1320,
         },
       ],
       lobbyCreatorClientID: P1,

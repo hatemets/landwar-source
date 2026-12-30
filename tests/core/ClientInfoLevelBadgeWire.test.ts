@@ -59,11 +59,16 @@ const FULL: ClientInfo = {
 };
 
 describe("ClientInfo.levelBadge on the wire", () => {
-  it("is followed only by cardBackground, the last field of ClientInfo", () => {
-    // Its presence bit is the seventh bit of the one-byte header;
-    // cardBackground's is the eighth.
+  it("is followed by cardBackground, avatarUrl, and ffaElo at the end of ClientInfo", () => {
+    // levelBadge takes bit 6 and cardBackground bit 7 of byte 0; avatarUrl and
+    // ffaElo take bits 0 and 1 of byte 1.
     const keys = Object.keys(ClientInfoSchema.shape);
-    expect(keys.slice(-2)).toEqual(["levelBadge", "cardBackground"]);
+    expect(keys.slice(-4)).toEqual([
+      "levelBadge",
+      "cardBackground",
+      "avatarUrl",
+      "ffaElo",
+    ]);
   });
 
   it.each<LevelBadge>([
@@ -102,22 +107,29 @@ describe("ClientInfo.levelBadge on the wire", () => {
     }
   });
 
-  it("encodes an entry without a badge byte-identically to the pre-badge layout", () => {
-    // The badge takes the seventh bit and cardBackground the eighth of the
-    // one-byte header, so an entry with neither keeps the exact 1-byte header.
+  it("preserves the first header byte layout when optional tail fields are absent", () => {
+    // byte 0 matches the pre-badge header; byte 1 is 0 when cardBackground's
+    // successors (avatarUrl, ffaElo) are absent. Every peer runs the same
+    // build (packages/zbin/README.md), so frames from older headers need not
+    // decode.
     for (const entry of [PLAIN, FULL]) {
-      expect(NewClientInfo.serialize(entry)).toEqual(
-        PreBadgeClientInfo.serialize(entry),
-      );
+      const pre = PreBadgeClientInfo.serialize(entry);
+      const expected = new Uint8Array(pre.length + 1);
+      expected[0] = pre[0];
+      expected[1] = 0;
+      expected.set(pre.subarray(1), 2);
+      expect(NewClientInfo.serialize(entry)).toEqual(expected);
     }
   });
 
-  it("decodes an entry encoded before the badge existed", () => {
-    for (const entry of [PLAIN, FULL]) {
-      const old = PreBadgeClientInfo.serialize(entry);
-      const back = NewClientInfo.parseBytes(old);
-      expect(back).toEqual(entry);
-    }
+  it("round-trips avatarUrl and ffaElo", () => {
+    const entry: ClientInfo = {
+      ...FULL,
+      avatarUrl: "https://example.com/avatar.png",
+      ffaElo: 1245,
+    };
+    const back = NewClientInfo.parseBytes(NewClientInfo.serialize(entry));
+    expect(back).toEqual(entry);
   });
 
   it("rejects a badge the codec cannot carry rather than mis-encoding it", () => {
@@ -184,14 +196,23 @@ describe("a client cannot send itself a level", () => {
     level: 100,
     prestige: 10,
     legend: true,
+    avatarUrl: "https://example.com/spoof.png",
+    ffaElo: 9999,
   };
 
-  it("the join schema strips level fields", () => {
+  it("the join schema strips level, avatarUrl, and ffaElo fields", () => {
     const parsed = ClientJoinMessageSchema.parse(spoofed) as Record<
       string,
       unknown
     >;
-    for (const key of ["levelBadge", "level", "prestige", "legend"]) {
+    for (const key of [
+      "levelBadge",
+      "level",
+      "prestige",
+      "legend",
+      "avatarUrl",
+      "ffaElo",
+    ]) {
       expect(parsed).not.toHaveProperty(key);
     }
   });
@@ -205,7 +226,14 @@ describe("a client cannot send itself a level", () => {
       string,
       unknown
     >;
-    for (const key of ["levelBadge", "level", "prestige", "legend"]) {
+    for (const key of [
+      "levelBadge",
+      "level",
+      "prestige",
+      "legend",
+      "avatarUrl",
+      "ffaElo",
+    ]) {
       expect(decoded).not.toHaveProperty(key);
     }
   });

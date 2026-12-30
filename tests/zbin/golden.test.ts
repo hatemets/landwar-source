@@ -123,13 +123,14 @@ describe("golden wire vectors", () => {
     const R = zb.object({ m: z.record(z.string(), zb.uint()) });
     expect(hex(R.serialize({ m: { a: 1 } }))).toBe("01016101");
   });
-  // The lobby roster entry. Its presence header is ONE byte: clanTag's null
-  // bit (bit 0), verified (presence + value), spectator (presence + value),
-  // teamIndex, levelBadge (bit 6), and cardBackground (bit 7). Fields follow
+  // The lobby roster entry. Its presence header is TWO bytes: byte 0 holds
+  // clanTag's null bit (bit 0), verified (presence + value), spectator
+  // (presence + value), teamIndex, levelBadge (bit 6), and cardBackground
+  // (bit 7); byte 1 holds avatarUrl (bit 0) and ffaElo (bit 1). Fields follow
   // in declaration order.
-  it("a roster entry's header is one byte, cardBackground last", () => {
+  it("a roster entry's header is two bytes, avatarUrl and ffaElo last", () => {
     const S = zb.object(ClientInfoSchema.shape);
-    // clanTag null -> bit0 (nullBit); levelBadge present -> bit6; cardBackground absent.
+    // clanTag null -> byte0 bit0 (0x41 with levelBadge bit6); byte1 0x00.
     expect(
       hex(
         S.serialize({
@@ -139,8 +140,8 @@ describe("golden wire vectors", () => {
           levelBadge: 5,
         }),
       ),
-    ).toBe("41" + "026162" + "02416c" + "05");
-    // cardBackground present -> bit7, its string after levelBadge.
+    ).toBe("4100" + "026162" + "02416c" + "05");
+    // cardBackground present -> byte0 bit7 (0xc1), its string after levelBadge.
     expect(
       hex(
         S.serialize({
@@ -151,6 +152,20 @@ describe("golden wire vectors", () => {
           cardBackground: "bg",
         }),
       ),
-    ).toBe("c1" + "026162" + "02416c" + "05" + "026267");
+    ).toBe("c100" + "026162" + "02416c" + "05" + "026267");
+    // avatarUrl (byte1 bit0 = 0x01) and ffaElo (byte1 bit1 = 0x02) -> byte1 0x03.
+    expect(
+      hex(
+        S.serialize({
+          clientID: "ab",
+          username: "Al",
+          clanTag: null,
+          levelBadge: 5,
+          cardBackground: "bg",
+          avatarUrl: "u",
+          ffaElo: 12,
+        }),
+      ),
+    ).toBe("c103" + "026162" + "02416c" + "05" + "026267" + "0175" + "0c");
   });
 });

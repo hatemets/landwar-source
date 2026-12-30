@@ -36,6 +36,13 @@ describe("of-icon", () => {
     expect(node.getAttribute("style")).toContain("images/SwapIconWhite.svg");
   });
 
+  it("fits the full radiation symbol in the lobby icon box", async () => {
+    const el = await mount("hydrogen-bomb", 22);
+    expect(el.firstElementChild!.getAttribute("style")).toContain(
+      "center / contain",
+    );
+  });
+
   it("defaults to 16px", async () => {
     const el = await mount("close");
     const node = el.firstElementChild as HTMLElement;

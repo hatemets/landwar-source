@@ -261,6 +261,7 @@ describe("JoinLobbyModal map preview", () => {
 
   function renderConfig(config: Record<string, unknown>): HTMLElement {
     const modal = new JoinLobbyModal();
+    Object.assign(modal, { isConnecting: false });
     (modal as unknown as { gameConfig: unknown }).gameConfig = {
       gameMap: GameMapType.World,
       gameType: GameType.Private,
@@ -272,8 +273,10 @@ describe("JoinLobbyModal map preview", () => {
     const container = document.createElement("div");
     render(
       (
-        modal as unknown as { renderGameConfig(): unknown }
-      ).renderGameConfig() as never,
+        modal as unknown as {
+          renderGameConfig(players: number, nations: number): unknown;
+        }
+      ).renderGameConfig(3, 70) as never,
       container,
     );
     return container;
@@ -312,15 +315,56 @@ describe("JoinLobbyModal map preview", () => {
       disabledUnits: ["Missile Silo", "MIRV"],
       bots: 400,
     });
-    const table = container.querySelector(
-      `${SETTINGS} table[data-disabled-units]`,
-    );
-    expect(table?.querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(table?.textContent).toContain(
+    const units = container.querySelector(`${SETTINGS} [data-disabled-units]`);
+    expect(units?.querySelectorAll("button")).toHaveLength(2);
+    expect(units?.querySelector("button")?.getAttribute("aria-label")).toBe(
       translateText("unit_type.missile_silo"),
     );
-    expect(container.querySelectorAll(`${SETTINGS} table`)).toHaveLength(1);
+    expect(units?.querySelector("of-icon")?.getAttribute("name")).toBe(
+      "missile-silo",
+    );
+    const rows = container.querySelectorAll(`${SETTINGS} tbody tr`);
+    expect(
+      Array.from(rows, (row) => row.querySelector("td")?.textContent?.trim()),
+    ).toEqual(["3", "70"]);
     expect(container.querySelectorAll("[data-disabled-units]")).toHaveLength(1);
+  });
+
+  it("updates the last two settings when players switch seats, without duplicating custom nations", () => {
+    const modal = new JoinLobbyModal();
+    const container = document.createElement("div");
+    const counts = (spectator: boolean) => {
+      Object.assign(modal, {
+        currentLobbyId: "test",
+        isConnecting: false,
+        players: [{ clientID: "one" }, { clientID: "two", spectator }],
+        gameConfig: {
+          gameMap: GameMapType.World,
+          gameMode: GameMode.FFA,
+          gameType: GameType.Private,
+          bots: 400,
+          difficulty: Difficulty.Easy,
+          nations: 12,
+          disabledUnits: [],
+        },
+      });
+      render(modal.render(), container);
+      return Array.from(
+        container.querySelectorAll(`${SETTINGS} tbody tr`),
+        (row) =>
+          Array.from(row.querySelectorAll("th, td"), (cell) =>
+            cell.textContent?.trim(),
+          ),
+      );
+    };
+    expect(counts(false)).toEqual([
+      [translateText("host_modal.players"), "2"],
+      [translateText("host_modal.nation_players"), "12"],
+    ]);
+    expect(counts(true)).toEqual([
+      [translateText("host_modal.players"), "1"],
+      [translateText("host_modal.nation_players"), "12"],
+    ]);
   });
 
   it("does not list a unit that is off by default", () => {
@@ -328,9 +372,9 @@ describe("JoinLobbyModal map preview", () => {
     expect(hidden.querySelector("[data-disabled-units]")).toBeNull();
 
     const mixed = renderConfig({ disabledUnits: ["Reactor", "MIRV"] });
-    expect(
-      mixed.querySelectorAll("[data-disabled-units] tbody tr"),
-    ).toHaveLength(1);
+    expect(mixed.querySelectorAll("[data-disabled-units] button")).toHaveLength(
+      1,
+    );
   });
 
   it("lists each notable setting as one table row next to the preview", () => {

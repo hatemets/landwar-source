@@ -45,7 +45,7 @@ import type { SinglePlayerModal } from "./SinglePlayerModal";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
 import "./components/LobbyPlayerView";
 import {
-  disabledUnitsTable,
+  disabledUnitIcons,
   hostCheatsBox,
   lobbySettingsTable,
   lobbySettingTagText,
@@ -67,7 +67,6 @@ export class JoinLobbyModal extends BaseModal {
   @property({ attribute: false }) eventBus: EventBus | null = null;
 
   @state() private players: ClientInfo[] = [];
-  @state() private playerCount: number = 0;
   // Player count carried over from the lobby card the player clicked, shown
   // until the server's roster arrives. Null when opened without a card (URL
   // join, private lobby), where the count comes from the roster alone.
@@ -251,55 +250,43 @@ export class JoinLobbyModal extends BaseModal {
       this.isConnecting && this.previewPlayerCount !== null
         ? this.previewPlayerCount
         : (this.players?.filter((p) => !p.spectator).length ?? 0);
+    const nations = this.gameConfig
+      ? nationCountForGame(this.gameConfig, this.nationCount ?? 0, playerCount)
+      : 0;
     const hostClientID = this.isPrivateLobby()
       ? (this.lobbyCreatorClientID ?? "")
       : "";
     return html`
       <div class="lobby-experience joined-lobby">
         <div class="joined-lobby__body custom-scrollbar">
-          ${
-            // The config (map, modifiers) is known from the lobby card, so it
-            // shows right away. Only the player list waits on the server.
-            this.gameConfig ? this.renderGameConfig() : html``
-          }
-          ${
-            this.isConnecting
-              ? renderGlobeLoader(translateText("public_lobby.connecting"), {
-                  compact: this.gameConfig !== null,
-                })
-              : html`
-                  ${
-                    this.players.length > 0
-                      ? html`
-                          <lobby-player-view
-                            class="mt-6"
-                            .tableLayout=${true}
-                            .gameMode=${this.gameConfig?.gameMode ?? GameMode.FFA}
-                            .clients=${this.players}
-                            .lobbyCreatorClientID=${hostClientID}
-                            .currentClientID=${this.currentClientID}
-                            .anonymizeNames=${
-                              this.gameConfig?.anonymizeNames ?? false
-                            }
-                            .teamCount=${this.gameConfig?.playerTeams ?? 2}
-                            .isPublicGame=${
-                              this.gameConfig?.gameType === GameType.Public
-                            }
-                            .nationCount=${
-                              this.gameConfig
-                                ? nationCountForGame(
-                                    this.gameConfig,
-                                    this.nationCount ?? 0,
-                                    playerCount,
-                                  )
-                                : 0
-                            }
-                          ></lobby-player-view>
-                        `
-                      : ""
-                  }
-                `
-          }
+          <div class=${this.gameConfig ? "lobby-briefing" : ""}>
+            ${this.renderGameConfig(playerCount, nations)}
+            ${
+              this.isConnecting
+                ? renderGlobeLoader(translateText("public_lobby.connecting"), {
+                    compact: this.gameConfig !== null,
+                  })
+                : this.players.length > 0
+                  ? html`
+                      <lobby-player-view
+                        .chipLayout=${true}
+                        .gameMode=${this.gameConfig?.gameMode ?? GameMode.FFA}
+                        .clients=${this.players}
+                        .lobbyCreatorClientID=${hostClientID}
+                        .currentClientID=${this.currentClientID}
+                        .anonymizeNames=${
+                          this.gameConfig?.anonymizeNames ?? false
+                        }
+                        .teamCount=${this.gameConfig?.playerTeams ?? 2}
+                        .isPublicGame=${
+                          this.gameConfig?.gameType === GameType.Public
+                        }
+                        .nationCount=${nations}
+                      ></lobby-player-view>
+                    `
+                  : nothing
+            }
+          </div>
         </div>
 
         <footer class="joined-lobby__footer">
@@ -730,7 +717,7 @@ export class JoinLobbyModal extends BaseModal {
 
   // --- Game config rendering ---
 
-  private renderGameConfig(): TemplateResult {
+  private renderGameConfig(players: number, nations: number): TemplateResult {
     if (!this.gameConfig) return html``;
 
     const c = this.gameConfig;
@@ -739,32 +726,33 @@ export class JoinLobbyModal extends BaseModal {
     const thumbnailUrl = assetUrl(
       `maps/${encodeURIComponent(normalizedMap)}/thumbnail.webp`,
     );
-    const settings = notableLobbySettings(c, this.nationCount);
+    const settings = notableLobbySettings(
+      c,
+      this.isConnecting ? this.nationCount : { players, nations },
+    );
 
     // Size the frame to the image, so tall maps do not leave wide gutters.
 
     return html`
       <h2 class="joined-lobby__map-heading">${mapName}</h2>
-      <div class="lobby-briefing">
-        <div data-test-map-preview class="lobby-briefing__map">
-          <img
-            src=${thumbnailUrl}
-            alt=${mapName ?? c.gameMap}
-            class="block object-contain"
-            @load=${(e: Event) => {
-              const frame = (e.target as HTMLElement).parentElement;
-              if (frame) frame.style.display = "";
-            }}
-            @error=${(e: Event) => {
-              const frame = (e.target as HTMLElement).parentElement;
-              if (frame) frame.style.display = "none";
-            }}
-          />
-        </div>
-        <div data-test-lobby-settings class="lobby-briefing__details">
-          ${settings.length > 0 ? lobbySettingsTable(settings) : nothing}
-          ${disabledUnitsTable(c)} ${hostCheatsBox(c, "mt-4")}
-        </div>
+      <div data-test-map-preview class="lobby-briefing__map">
+        <img
+          src=${thumbnailUrl}
+          alt=${mapName ?? c.gameMap}
+          class="block object-contain"
+          @load=${(e: Event) => {
+            const frame = (e.target as HTMLElement).parentElement;
+            if (frame) frame.style.display = "";
+          }}
+          @error=${(e: Event) => {
+            const frame = (e.target as HTMLElement).parentElement;
+            if (frame) frame.style.display = "none";
+          }}
+        />
+      </div>
+      <div data-test-lobby-settings class="lobby-briefing__details">
+        ${settings.length ? lobbySettingsTable(settings) : nothing}
+        ${disabledUnitIcons(c)} ${hostCheatsBox(c, "mt-4")}
       </div>
     `;
   }

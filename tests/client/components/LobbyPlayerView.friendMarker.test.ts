@@ -84,10 +84,10 @@ describe("lobby friend marker", () => {
     expect(markedPlayers(view)).toEqual(["pal", "pal"]);
   });
 
-  it("keeps team assignments, friend marks and spectators in separate tables", async () => {
+  it("keeps team assignments, friend marks and spectators in separate chip lists", async () => {
     const onKickPlayer = vi.fn();
     const view = await mount({
-      tableLayout: true,
+      chipLayout: true,
       gameMode: GameMode.Team,
       teamCount: 2,
       currentClientID: "me",
@@ -99,22 +99,24 @@ describe("lobby friend marker", () => {
         client("watcher", { spectator: true }),
       ],
     });
-    const tables = view.querySelectorAll("table");
-    expect(tables).toHaveLength(2);
-    expect(tables[0].querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(tables[0].querySelectorAll("tbody td")).toHaveLength(4);
-    expect(tables[0].textContent).not.toContain("watcher");
-    expect(tables[1].textContent).toContain("watcher");
+    const lists = view.querySelectorAll(".lobby-chips");
+    const spectators = lists[lists.length - 1];
+    expect(spectators.textContent).toContain("watcher");
+    expect(spectators.querySelectorAll("li")).toHaveLength(1);
+    expect(view.querySelectorAll("section .player-tag")).toHaveLength(2);
+    expect(view.querySelectorAll(".player-tag")).toHaveLength(3);
     expect(markedPlayers(view)).toEqual(["pal"]);
-    tables[0]
-      .querySelector<HTMLButtonElement>("tbody tr:nth-child(2) button")!
+    view
+      .querySelector<HTMLButtonElement>(".lobby-friend-badge")!
+      .closest(".player-tag")!
+      .querySelector("button")!
       .click();
     expect(onKickPlayer).toHaveBeenCalledWith("pal");
   });
 
   it("shows a team for each server-assigned seat without presence dots", async () => {
     const view = await mount({
-      tableLayout: true,
+      chipLayout: true,
       gameMode: GameMode.Team,
       teamCount: Duos,
       currentClientID: "Chronos",
@@ -126,14 +128,36 @@ describe("lobby friend marker", () => {
       ],
     });
 
-    const labels = view.querySelectorAll("tbody td:nth-child(2)");
-    expect(Array.from(labels, (cell) => cell.textContent?.trim())).toEqual([
-      "Red",
-      "Red",
-      "Blue",
-      "Blue",
+    const groups = Array.from(view.querySelectorAll("section"), (group) => ({
+      team: group.querySelector("h4")?.textContent?.trim(),
+      players: Array.from(group.querySelectorAll(".player-tag"), (chip) =>
+        chip.textContent?.trim(),
+      ),
+    }));
+    expect(groups).toEqual([
+      { team: "Red", players: ["Chronos", "TheBear"] },
+      { team: "Blue", players: ["ember891", "TheNight"] },
     ]);
     expect(view.querySelector(".player-tag > [aria-hidden=true]")).toBeNull();
+  });
+
+  it("keeps every player visible when team assignments are hidden or incomplete", async () => {
+    const view = await mount({
+      chipLayout: true,
+      gameMode: GameMode.Team,
+      anonymizeNames: true,
+      clients: [client("one"), client("two")],
+    });
+    expect(view.querySelector("h4")).toBeNull();
+    expect(view.querySelectorAll(".player-tag")).toHaveLength(2);
+
+    view.anonymizeNames = false;
+    view.clients = [client("one", { teamIndex: 0 }), client("two")];
+    await view.updateComplete;
+    expect(view.querySelector("section")?.textContent).toContain("one");
+    expect(view.querySelector("section")?.textContent).not.toContain("two");
+    expect(view.querySelectorAll(".player-tag")).toHaveLength(2);
+    expect(view.textContent).toContain("two");
   });
 
   it("withholds the marker when the viewer anonymizes names", async () => {

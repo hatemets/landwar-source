@@ -406,6 +406,72 @@ describe("lobbyClients: the card background", () => {
   });
 });
 
+describe("lobbyClients: avatarUrl and ffaElo", () => {
+  const clients = [
+    makeClient({
+      clientID: "alice",
+      publicId: "alice-pub",
+      avatarUrl: "https://example.com/alice.png",
+      ffaElo: 1245,
+    }),
+    makeClient({
+      clientID: "bob",
+      publicId: "bob-pub",
+      avatarUrl: "https://example.com/bob.png",
+    }),
+    makeClient({
+      clientID: "carol",
+      publicId: "carol-pub",
+      ffaElo: 0,
+    }),
+  ];
+  const entry = (v: NameVisibility, viewer: string | undefined, id: string) =>
+    v.lobbyClients(viewer, clients).find((c) => c.clientID === id)!;
+
+  it("names on: carries avatarUrl and ffaElo when present, omits when absent", () => {
+    const v = visibility(clients);
+    expect(entry(v, "carol", "alice").avatarUrl).toBe(
+      "https://example.com/alice.png",
+    );
+    expect(entry(v, "carol", "alice").ffaElo).toBe(1245);
+    expect(entry(v, "alice", "bob")).not.toHaveProperty("ffaElo");
+    expect(entry(v, "alice", "carol")).not.toHaveProperty("avatarUrl");
+    expect(entry(v, "alice", "carol").ffaElo).toBe(0);
+  });
+
+  it("omits identifying profile data when the player chose anonymity", () => {
+    const hidden = makeClient({
+      clientID: "hidden",
+      anonymized: true,
+      avatarUrl: "https://example.com/hidden.png",
+      ffaElo: 1275,
+    });
+    const roster = [hidden, ...clients];
+    const [player] = visibility(roster).lobbyClients("alice", roster);
+    expect(player).not.toHaveProperty("avatarUrl");
+    expect(player).not.toHaveProperty("ffaElo");
+  });
+
+  it("anonymised: omitted for hidden players, kept for self and pinned teammates", () => {
+    const v = visibility(clients, { anonymizeNames: true }, [
+      ["alice-pub", "bob-pub"],
+      ["carol-pub"],
+    ]);
+    expect(entry(v, "carol", "alice")).not.toHaveProperty("avatarUrl");
+    expect(entry(v, "carol", "alice")).not.toHaveProperty("ffaElo");
+    expect(entry(v, undefined, "alice")).not.toHaveProperty("avatarUrl");
+    expect(entry(v, undefined, "alice")).not.toHaveProperty("ffaElo");
+    expect(entry(v, "alice", "alice").avatarUrl).toBe(
+      "https://example.com/alice.png",
+    );
+    expect(entry(v, "alice", "alice").ffaElo).toBe(1245);
+    expect(entry(v, "bob", "alice").avatarUrl).toBe(
+      "https://example.com/alice.png",
+    );
+    expect(entry(v, "bob", "alice").ffaElo).toBe(1245);
+  });
+});
+
 describe("startInfoFor: clan-tag visibility for nameReveals and self under anonymizeNames", () => {
   const roster = () => [
     makeClient({

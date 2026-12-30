@@ -264,6 +264,10 @@ export class NameVisibility {
         // catalogue, and the player owns the card; the join message's
         // cosmetics never reach it.
         ...(c.hideCard ? {} : { cardBackground: c.card?.background }),
+        ...(!c.anonymized && c.avatarUrl ? { avatarUrl: c.avatarUrl } : {}),
+        ...(!c.anonymized && c.ffaElo !== undefined
+          ? { ffaElo: c.ffaElo }
+          : {}),
       };
     });
   }

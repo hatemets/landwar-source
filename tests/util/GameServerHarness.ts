@@ -124,6 +124,8 @@ export interface ClientOpts {
   anonymized?: boolean;
   hideClanTagInTeams?: boolean;
   hideCard?: boolean;
+  avatarUrl?: string;
+  ffaElo?: number;
 }
 
 let nextClient = 1;
@@ -157,6 +159,8 @@ export function makeClient(opts: ClientOpts = {}): Client {
     opts.anonymized ?? false,
     opts.hideClanTagInTeams ?? false,
     opts.hideCard ?? false,
+    opts.avatarUrl,
+    opts.ffaElo,
   );
 }
 

@@ -269,12 +269,19 @@ export const ClientInfoSchema = z.object({
   // unavailable at join, and on anonymized entries (the background would
   // identify the player behind the anonymous name).
   //
-  // Header layout: levelBadge takes the seventh bit (bit 6) and this field
-  // takes the eighth and last bit (bit 7) of the one-byte presence header.
-  // Every peer runs the same build (no version byte; packages/zbin/README.md),
-  // so old frames need not decode. Any further optional field will spill into
-  // a second header byte; tests/zbin/golden.test.ts pins the layout.
+  // Header layout: levelBadge takes bit 6 and cardBackground takes bit 7 of
+  // the first header byte; avatarUrl and ffaElo take bits 0 and 1 of the
+  // second header byte. Every peer runs the same build (no version byte;
+  // packages/zbin/README.md), so old frames need not decode;
+  // tests/zbin/golden.test.ts pins the layout.
   cardBackground: z.string().optional(),
+  // Signed-in player's avatar URL (users.avatar_url), when set. Display-only;
+  // absent for guests, accounts without an avatar URL, and anonymized entries.
+  avatarUrl: z.string().optional(),
+  // Signed-in player's FFA rank ELO (player_ratings where ladder = "ffa" and
+  // games > 0). Display-only; absent for guests, players with no completed FFA
+  // games, and anonymized entries.
+  ffaElo: zb.uint().optional(),
 });
 
 export const GameInfoSchema = z.object({
@@ -419,6 +426,11 @@ export interface ClientInfo {
   // Server-stamped equipped card background (cosmetic name). Display-only;
   // never set on anonymized entries.
   cardBackground?: string;
+  // Server-stamped user avatar URL. Display-only; never set on anonymized entries.
+  avatarUrl?: string;
+  // Server-stamped FFA rank ELO when the player has completed at least one
+  // rated FFA game. Display-only; never set on anonymized entries.
+  ffaElo?: number;
 }
 
 export enum LogSeverity {

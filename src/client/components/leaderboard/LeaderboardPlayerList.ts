@@ -344,7 +344,7 @@ export class LeaderboardPlayerList extends LitElement {
         <tr class="bg-blue-600 border-t border-blue-400/30 shadow-2xl">
           <td class="py-3 px-4 text-center">
             <div
-              class="w-10 h-10 mx-auto flex items-center justify-center rounded-lg font-mono text-lg bg-white/20 text-white"
+              class="w-10 h-10 mx-auto flex items-center justify-center rounded-lg text-lg bg-white/20 text-white"
             >
               ${entry.rank}
             </div>
@@ -367,14 +367,14 @@ export class LeaderboardPlayerList extends LitElement {
             </div>
           </td>
           <td class="py-3 px-4 text-right">
-            <span class="font-mono text-white font-medium">${entry.elo}</span>
+            <span class="text-white font-medium">${entry.elo}</span>
           </td>
           <td class="py-3 px-4 text-right">
-            <span class="font-mono text-white font-medium">${entry.games}</span>
+            <span class="text-white font-medium">${entry.games}</span>
           </td>
           <td class="py-3 px-4 text-right pr-6">
             <div class="inline-flex flex-col items-end">
-              <span class="font-mono text-white"
+              <span class="text-white"
                 >${(entry.winRate * 100).toFixed(1)}%</span
               >
               <span
@@ -430,7 +430,7 @@ export class LeaderboardPlayerList extends LitElement {
       >
         <td class="py-3 px-4 text-center">
           <div
-            class="w-10 h-10 mx-auto flex items-center justify-center rounded-lg font-mono text-lg ${rankColor}"
+            class="w-10 h-10 mx-auto flex items-center justify-center rounded-lg text-lg ${rankColor}"
           >
             ${rankIcon}
           </div>
@@ -447,15 +447,15 @@ export class LeaderboardPlayerList extends LitElement {
           </div>
         </td>
         <td class="py-3 px-4 text-right">
-          <span class="font-mono text-white font-medium">${player.elo}</span>
+          <span class="text-white font-medium">${player.elo}</span>
         </td>
         <td class="py-3 px-4 text-right">
-          <span class="font-mono text-white font-medium">${player.games}</span>
+          <span class="text-white font-medium">${player.games}</span>
         </td>
         <td class="py-3 px-4 text-right pr-6">
           <div class="inline-flex flex-col items-end">
             <span
-              class="font-mono ${
+              class="${
                 player.winRate >= 0.5 ? "text-green-400" : "text-red-400"
               }"
               >${(player.winRate * 100).toFixed(1)}%</span
@@ -590,7 +590,9 @@ export class LeaderboardPlayerList extends LitElement {
             class="scroll-container h-full overflow-y-auto overflow-x-auto scrollbar-thin scrollbar-thumb-white/20"
             @scroll=${() => this.handleScroll()}
           >
-            <table class="w-full text-sm border-collapse table-fixed">
+            <table
+              class="w-full font-sans tabular-nums text-sm border-collapse table-fixed"
+            >
               <colgroup>
                 <col style="width: 4rem" />
                 <col style="width: 12rem" />
