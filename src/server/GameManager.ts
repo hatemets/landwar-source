@@ -8,6 +8,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, GameID } from "@openfront/engine-api/Schemas";
 import { ClientAuth, clientAuth } from "@openfront/shared/ApiSchemas";
+import { toGoldMode } from "@openfront/shared/GoldModes";
 import {
   ClientDeviceSchema,
   ClientPlatformSchema,
@@ -107,6 +108,8 @@ export class GameManager {
           bots: 400,
           disabledUnits: [...OFF_BY_DEFAULT_UNITS],
           ...gameConfig,
+          // Every game is a high-gold one, whatever the caller asked for.
+          goldMultiplier: toGoldMode(gameConfig?.goldMultiplier),
         },
         creatorPersistentID,
         startsAt,

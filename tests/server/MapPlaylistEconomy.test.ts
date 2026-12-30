@@ -9,16 +9,14 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfigSchema } from "@openfront/engine-api/Schemas";
+import { GOLD_MODES } from "@openfront/shared/GoldModes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ECONOMY_ROTATION,
-  FAVOURITE_ALL_MISSILES,
-  FAVOURITE_NO_MISSILES,
   MapPlaylist,
   NUKE_WARS_EVERY,
   NUKE_WARS_MAPS,
   PRIME_TIME_MAPS,
-  SPECIAL_GOLD_MULTIPLIER,
 } from "../../src/server/MapPlaylist";
 
 vi.mock("../../src/server/MapLandTiles", () => ({
@@ -29,31 +27,50 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// Eight in ten games have a gold multiplier, and the two favourite
-// economies (10M start, x5 gold, with or without missiles) come up most.
+// Every public game plays one of the gold modes.
 describe("MapPlaylist economy rotation", () => {
-  it("gives eight in ten games a gold multiplier", () => {
-    const withMultiplier = ECONOMY_ROTATION.filter(
-      (p) => p.goldMultiplier !== undefined,
-    );
-    expect(withMultiplier.length / ECONOMY_ROTATION.length).toBe(0.8);
+  it("plays every gold mode once with missiles and once without", () => {
+    const modes = (noMissiles: boolean) =>
+      ECONOMY_ROTATION.filter((p) => (p.noMissiles === true) === noMissiles)
+        .map((p) => p.goldMultiplier)
+        .sort((a, b) => a - b);
+    expect(modes(true)).toEqual([...GOLD_MODES]);
+    expect(modes(false)).toEqual([...GOLD_MODES]);
   });
 
-  it("plays the two favourite economies most, equally often", () => {
-    const count = (preset: object) =>
-      ECONOMY_ROTATION.filter((p) => p === preset).length;
-    const favourites = count(FAVOURITE_NO_MISSILES);
-    expect(favourites).toBe(count(FAVOURITE_ALL_MISSILES));
-    expect((2 * favourites) / ECONOMY_ROTATION.length).toBeGreaterThan(0.5);
-    expect(FAVOURITE_NO_MISSILES).toEqual({
-      startingGold: 10_000_000,
-      goldMultiplier: 5,
-      noMissiles: true,
-    });
-    expect(FAVOURITE_ALL_MISSILES).toEqual({
-      startingGold: 10_000_000,
-      goldMultiplier: 5,
-    });
+  it.each(["ffa", "team", "special", "goldrush"] as const)(
+    "gives every %s game a gold mode, shown in the lobby, and plays them all",
+    async (type) => {
+      const playlist = new MapPlaylist();
+      const seen = new Set<number>();
+      for (let i = 0; i < 60; i++) {
+        const config = await playlist.gameConfig(type);
+        expect(GameConfigSchema.safeParse(config).success).toBe(true);
+        expect(GOLD_MODES).toContain(config.goldMultiplier);
+        expect(config.publicGameModifiers?.goldMultiplier).toBe(
+          config.goldMultiplier,
+        );
+        seen.add(config.goldMultiplier!);
+      }
+      expect(seen.size).toBe(GOLD_MODES.length);
+    },
+  );
+
+  it("plays prime time on the lowest gold mode", async () => {
+    const config = await new MapPlaylist().primeTimeConfig();
+    expect(config.goldMultiplier).toBe(GOLD_MODES[0]);
+    expect(config.publicGameModifiers?.goldMultiplier).toBe(GOLD_MODES[0]);
+  });
+
+  it("gives special games a modifier besides the gold mode", async () => {
+    const playlist = new MapPlaylist();
+    for (let i = 0; i < 100; i++) {
+      const { publicGameModifiers } = await playlist.gameConfig("special");
+      const others = Object.entries(publicGameModifiers!).filter(
+        ([key, value]) => key !== "goldMultiplier" && value !== undefined,
+      );
+      expect(others.length).toBeGreaterThan(0);
+    }
   });
 
   it("plays big real-world maps, and one game in five is a nuke war", async () => {
@@ -70,7 +87,7 @@ describe("MapPlaylist economy rotation", () => {
     expect(realWorld / n).toBeGreaterThan(0.6);
   });
 
-  it("makes a nuke war two teams with every missile and the favourite economy", async () => {
+  it("makes a nuke war two teams with every missile and each gold mode in turn", async () => {
     const playlist = new MapPlaylist();
     for (let i = 0; i < NUKE_WARS_EVERY - 1; i++) {
       const config = await playlist.gameConfig("ffa");
@@ -84,8 +101,8 @@ describe("MapPlaylist economy rotation", () => {
     // Lobby fillers play as nations, so nations must not be disabled.
     expect(war.nations).toBe("default");
     expect(war.maxPlayers! % 2).toBe(0);
-    expect(war.startingGold).toBe(FAVOURITE_ALL_MISSILES.startingGold);
-    expect(war.goldMultiplier).toBe(FAVOURITE_ALL_MISSILES.goldMultiplier);
+    expect(war.startingGold).toBe(10_000_000);
+    expect(war.goldMultiplier).toBe(GOLD_MODES[0]);
     expect(war.publicGameModifiers?.isNukesDisabled).toBeUndefined();
     expect(war.disabledUnits).toEqual([UnitType.Reactor]);
   });
@@ -100,10 +117,6 @@ describe("MapPlaylist economy rotation", () => {
     }
     expect(withReactors).toBeGreaterThan(0);
     expect(withReactors / n).toBeLessThan(0.2);
-  });
-
-  it("doubles the default gold rate in the gold multiplier modifier", () => {
-    expect(SPECIAL_GOLD_MULTIPLIER).toBe(6);
   });
 
   it("gives ffa lobbies each preset in turn", async () => {
@@ -150,20 +163,6 @@ describe("MapPlaylist economy rotation", () => {
     const second = await playlist.gameConfig("ffa");
     expect(first.publicGameModifiers?.isNukesDisabled).toBe(true);
     expect(second.publicGameModifiers?.isNukesDisabled).toBeUndefined();
-  });
-
-  it("gives a rich start the longer spawn immunity", async () => {
-    const playlist = new MapPlaylist();
-    const configs = [];
-    for (let i = 0; i < ECONOMY_ROTATION.length; i++) {
-      configs.push(await playlist.gameConfig("ffa"));
-    }
-    const plain = configs.find((c) => c.startingGold === undefined)!;
-    for (const rich of configs.filter((c) => c.startingGold !== undefined)) {
-      expect(rich.spawnImmunityDuration).toBeGreaterThan(
-        plain.spawnImmunityDuration!,
-      );
-    }
   });
 
   it("keeps the ffa and team queues on their own turns", async () => {

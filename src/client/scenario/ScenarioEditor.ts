@@ -29,6 +29,7 @@ import {
 import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { EventBus } from "@openfront/shared/EventBus";
 import { loadMapFiles } from "@openfront/shared/GameMapLoader";
+import { GOLD_MODES, toGoldMode } from "@openfront/shared/GoldModes";
 import { html, LitElement, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
@@ -1928,12 +1929,29 @@ export class ScenarioEditor extends LitElement {
           { min: 1, max: 120, step: "1", start: 30 },
           (v) => this.setSetting("maxTimerValue", v),
         )}
-        ${this.numberSetting(
-          "game_settings.gold_multiplier",
-          config.goldMultiplier ?? undefined,
-          { min: 0.1, max: 1000, step: "any", start: 2 },
-          (v) => this.setSetting("goldMultiplier", v),
-        )}
+        <label class="flex items-center gap-2">
+          <span class="flex-1"
+            >${translateText("game_settings.gold_multiplier")}</span
+          >
+          <select
+            class=${input}
+            @change=${(e: Event) =>
+              this.setSetting(
+                "goldMultiplier",
+                Number((e.target as HTMLSelectElement).value),
+              )}
+          >
+            ${GOLD_MODES.map(
+              (mode) =>
+                html`<option
+                  value=${mode}
+                  .selected=${mode === toGoldMode(config.goldMultiplier)}
+                >
+                  ${translateText("game_settings.gold_mode", { amount: mode })}
+                </option>`,
+            )}
+          </select>
+        </label>
         ${this.numberSetting(
           "game_settings.custom_alliances",
           config.customAllianceDuration ?? undefined,

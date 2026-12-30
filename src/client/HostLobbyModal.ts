@@ -13,6 +13,12 @@ import {
 } from "@openfront/engine-api/Schemas";
 import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { EventBus } from "@openfront/shared/EventBus";
+import {
+  DEFAULT_GOLD_MODE,
+  GOLD_MODES,
+  GoldMode,
+  toGoldMode,
+} from "@openfront/shared/GoldModes";
 import { ClientInfo, LobbyInfoEvent } from "@openfront/shared/WireSchemas";
 import { html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -80,8 +86,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private instantBuild: boolean = false;
   @state() private randomSpawn: boolean = false;
   @state() private compactMap: boolean = false;
-  @state() private goldMultiplier: boolean = true;
-  @state() private goldMultiplierValue: number | undefined = 3;
+  @state() private goldMode: GoldMode = DEFAULT_GOLD_MODE;
   @state() private startingGold: boolean = true;
   @state() private startingGoldValue: number | undefined = 5;
   @state() private customAlliances: boolean = false;
@@ -103,8 +108,7 @@ export class HostLobbyModal extends BaseModal {
   @state() private hostCheatsEnabled: boolean = false;
   @state() private hostCheatInfiniteGold: boolean = false;
   @state() private hostCheatInfiniteTroops: boolean = false;
-  @state() private hostCheatGoldMultiplier: boolean = false;
-  @state() private hostCheatGoldMultiplierValue: number | undefined = undefined;
+  @state() private hostCheatGoldMode: GoldMode | null = null;
   @state() private hostCheatStartingGold: boolean = false;
   @state() private hostCheatStartingGoldValue: number | undefined = undefined;
   @state() private lobbyCreatorClientID: string = "";
@@ -430,22 +434,6 @@ export class HostLobbyModal extends BaseModal {
         .onKeyDown=${this.handleOvertimeMinutesKeyDown}
       ></toggle-input-card>`,
       html`<toggle-input-card
-        .labelKey=${"game_settings.gold_multiplier"}
-        .checked=${this.goldMultiplier}
-        .inputId=${"gold-multiplier-value"}
-        .inputMin=${0.1}
-        .inputMax=${1000}
-        .inputStep=${"any"}
-        .inputValue=${this.goldMultiplierValue}
-        .inputAriaLabel=${translateText("game_settings.gold_multiplier")}
-        .inputPlaceholder=${"2.0x"}
-        .defaultInputValue=${2}
-        .minValidOnEnable=${0.1}
-        .onToggle=${this.handleGoldMultiplierToggle}
-        .onChange=${this.handleGoldMultiplierValueChanges}
-        .onKeyDown=${this.handleGoldMultiplierValueKeyDown}
-      ></toggle-input-card>`,
-      html`<toggle-input-card
         .labelKey=${"game_settings.starting_gold"}
         .checked=${this.startingGold}
         .inputId=${"starting-gold-value"}
@@ -484,22 +472,27 @@ export class HostLobbyModal extends BaseModal {
     ];
 
     const hostCheatInputCards = [
-      html`<toggle-input-card
-        .labelKey=${"game_settings.gold_multiplier"}
-        .checked=${this.hostCheatGoldMultiplier}
-        .inputId=${"host-cheat-gold-multiplier-value"}
-        .inputMin=${0.1}
-        .inputMax=${1000}
-        .inputStep=${"any"}
-        .inputValue=${this.hostCheatGoldMultiplierValue}
-        .inputAriaLabel=${translateText("game_settings.gold_multiplier")}
-        .inputPlaceholder=${"2.0x"}
-        .defaultInputValue=${2}
-        .minValidOnEnable=${0.1}
-        .onToggle=${this.handleHostCheatGoldMultiplierToggle}
-        .onChange=${this.handleHostCheatGoldMultiplierValueChanges}
-        .onKeyDown=${this.handleHostCheatGoldMultiplierValueKeyDown}
-      ></toggle-input-card>`,
+      html`<label class="setup-number-row"
+        ><span>${translateText("game_settings.gold_multiplier")}</span
+        ><select
+          id="host-cheat-gold-mode"
+          aria-label=${translateText("game_settings.gold_multiplier")}
+          @change=${this.handleHostCheatGoldModeChange}
+        >
+          <option value="" ?selected=${this.hostCheatGoldMode === null}>
+            ${translateText("host_modal.host_cheat_same_gold")}
+          </option>
+          ${GOLD_MODES.map(
+            (mode) =>
+              html`<option
+                value=${mode}
+                ?selected=${this.hostCheatGoldMode === mode}
+              >
+                ${translateText("game_settings.gold_mode", { amount: mode })}
+              </option>`,
+          )}
+        </select></label
+      >`,
       html`<toggle-input-card
         .labelKey=${"game_settings.starting_gold"}
         .checked=${this.hostCheatStartingGold}
@@ -552,6 +545,7 @@ export class HostLobbyModal extends BaseModal {
               teamCount: {
                 selected: this.teamCount,
               },
+              goldMode: { selected: this.goldMode },
               options: {
                 titleKey: "game_settings.options",
                 bots: {
@@ -647,6 +641,7 @@ export class HostLobbyModal extends BaseModal {
               this.handleConfigDoomsdayClockSpeedSelected
             }
             @game-mode-selected=${this.handleConfigGameModeSelected}
+            @gold-mode-selected=${this.handleConfigGoldModeSelected}
             @team-count-selected=${this.handleConfigTeamCountSelected}
             @bots-changed=${this.handleBotsChange}
             @nations-changed=${this.handleNationsChange}
@@ -887,8 +882,7 @@ export class HostLobbyModal extends BaseModal {
     this.creationError = null;
     this.clients = [];
     this.lobbyCreatorClientID = "";
-    this.goldMultiplier = true;
-    this.goldMultiplierValue = 3;
+    this.goldMode = DEFAULT_GOLD_MODE;
     this.startingGold = true;
     this.startingGoldValue = 5;
     this.customAlliances = false;
@@ -905,8 +899,7 @@ export class HostLobbyModal extends BaseModal {
     this.hostCheatsEnabled = false;
     this.hostCheatInfiniteGold = false;
     this.hostCheatInfiniteTroops = false;
-    this.hostCheatGoldMultiplier = false;
-    this.hostCheatGoldMultiplierValue = undefined;
+    this.hostCheatGoldMode = null;
     this.hostCheatStartingGold = false;
     this.hostCheatStartingGoldValue = undefined;
     this.publiclyListed = false;
@@ -1106,12 +1099,10 @@ export class HostLobbyModal extends BaseModal {
     void this.putGameConfig();
   };
 
-  private handleGoldMultiplierToggle = (
-    checked: boolean,
-    value: number | string | undefined,
+  private handleConfigGoldModeSelected = (
+    e: CustomEvent<{ goldMode: GoldMode }>,
   ) => {
-    this.goldMultiplier = checked;
-    this.goldMultiplierValue = toOptionalNumber(value);
+    this.goldMode = e.detail.goldMode;
     void this.putGameConfig();
   };
 
@@ -1161,23 +1152,6 @@ export class HostLobbyModal extends BaseModal {
     void this.putGameConfig();
   };
 
-  private handleGoldMultiplierValueKeyDown = (e: KeyboardEvent) => {
-    preventDisallowedKeys(e, ["+", "-", "e", "E"]);
-  };
-
-  private handleGoldMultiplierValueChanges = (e: Event) => {
-    const input = e.target as HTMLInputElement;
-    const value = parseBoundedFloatFromInput(input, { min: 0.1, max: 1000 });
-
-    if (value === undefined) {
-      this.goldMultiplierValue = undefined;
-      input.value = "";
-    } else {
-      this.goldMultiplierValue = value;
-    }
-    void this.putGameConfig();
-  };
-
   private handleStartingGoldValueKeyDown = (e: KeyboardEvent) => {
     preventDisallowedKeys(e, ["-", "+", "e", "E"]);
   };
@@ -1198,29 +1172,9 @@ export class HostLobbyModal extends BaseModal {
     void this.putGameConfig();
   };
 
-  private handleHostCheatGoldMultiplierToggle = (
-    checked: boolean,
-    value: number | string | undefined,
-  ) => {
-    this.hostCheatGoldMultiplier = checked;
-    this.hostCheatGoldMultiplierValue = toOptionalNumber(value);
-    void this.putGameConfig();
-  };
-
-  private handleHostCheatGoldMultiplierValueKeyDown = (e: KeyboardEvent) => {
-    preventDisallowedKeys(e, ["+", "-", "e", "E"]);
-  };
-
-  private handleHostCheatGoldMultiplierValueChanges = (e: Event) => {
-    const input = e.target as HTMLInputElement;
-    const value = parseBoundedFloatFromInput(input, { min: 0.1, max: 1000 });
-
-    if (value === undefined) {
-      this.hostCheatGoldMultiplierValue = undefined;
-      input.value = "";
-    } else {
-      this.hostCheatGoldMultiplierValue = value;
-    }
+  private handleHostCheatGoldModeChange = (e: Event) => {
+    const value = (e.target as HTMLSelectElement).value;
+    this.hostCheatGoldMode = value === "" ? null : toGoldMode(Number(value));
     void this.putGameConfig();
   };
 
@@ -1488,12 +1442,8 @@ export class HostLobbyModal extends BaseModal {
                   ? null
                   : undefined,
             startDelay: 3,
-            // Off means none: 1x gold and no starting gold, not the
-            // engine defaults that null falls back to.
-            goldMultiplier:
-              this.goldMultiplier === true
-                ? (this.goldMultiplierValue ?? null)
-                : 1,
+            goldMultiplier: this.goldMode,
+            // Off means none, not the engine default that null falls back to.
             startingGold:
               this.startingGold !== true
                 ? 0
@@ -1527,10 +1477,7 @@ export class HostLobbyModal extends BaseModal {
               ? {
                   infiniteGold: this.hostCheatInfiniteGold || undefined,
                   infiniteTroops: this.hostCheatInfiniteTroops || undefined,
-                  goldMultiplier:
-                    this.hostCheatGoldMultiplier === true
-                      ? this.hostCheatGoldMultiplierValue
-                      : null,
+                  goldMultiplier: this.hostCheatGoldMode,
                   startingGold:
                     this.hostCheatStartingGold === true &&
                     this.hostCheatStartingGoldValue !== undefined

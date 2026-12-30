@@ -52,6 +52,23 @@ describe("SinglePlayerModal start", () => {
     expect(config.disabledUnits).toEqual([UnitType.Warship]);
   });
 
+  it("starts on the chosen gold mode, 10x by default", async () => {
+    const modal = createModal();
+    const golds: number[] = [];
+    modal.addEventListener("join-lobby", (e: Event) =>
+      golds.push((e as CustomEvent).detail.gameStartInfo.config.goldMultiplier),
+    );
+    await modal.startGame();
+    modal.handleConfigGoldModeSelected(
+      new CustomEvent("gold-mode-selected", { detail: { goldMode: 500 } }),
+    );
+    await modal.startGame();
+    // An old "Play again" link moves onto a mode.
+    const old = modal.buildConfig(undefined);
+    await modal.playAgain({ ...old, goldMultiplier: 3 });
+    expect(golds).toEqual([10, 500, 10]);
+  });
+
   it("starts with reactors off, and counts turning them on as a changed option", () => {
     const modal = createModal();
     modal.nations = modal.defaultNationCount;
@@ -78,6 +95,7 @@ describe("SinglePlayerModal start", () => {
     expect(GameConfigSchema.safeParse(config).success).toBe(true);
     expect(RANKED_1V1_MAPS).toContain(config.gameMap);
     expect(config.gameMapSize).toBe(GameMapSize.Compact);
+    expect(config.goldMultiplier).toBe(10);
     expect(config.gameMode).toBe(GameMode.FFA);
     expect(config.nations).toBe(1);
     expect(config.bots).toBe(0);

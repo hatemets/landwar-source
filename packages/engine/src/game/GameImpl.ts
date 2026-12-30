@@ -518,6 +518,13 @@ export class GameImpl implements Game {
       request,
     );
 
+    // Lift the embargoes attacks created; manual ones stay. Here rather than in
+    // AllianceRequestExecution so alliances nations and tribes accept lift them too.
+    if (requestor.hasEmbargoAgainst(recipient))
+      requestor.endTemporaryEmbargo(recipient);
+    if (recipient.hasEmbargoAgainst(requestor))
+      recipient.endTemporaryEmbargo(requestor);
+
     this.addUpdate({
       type: GameUpdateType.AllianceRequestReply,
       request: request.toUpdate(),

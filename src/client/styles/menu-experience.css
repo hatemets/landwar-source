@@ -1316,6 +1316,9 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 24px;
 }
+.setup-essentials--gold {
+  grid-template-columns: minmax(0, 1fr);
+}
 .setup-map-toolbar {
   display: flex;
   align-items: center;
@@ -1371,7 +1374,7 @@ body:not(.in-game) #sidebar-menu .nav-menu-item.active {
     background 0.15s ease,
     color 0.15s ease;
 }
-.setup-segmented__option:hover:not(:disabled) {
+.setup-segmented__option:hover:not(:disabled, .is-selected) {
   color: var(--field-paper);
 }
 .setup-segmented__option.is-selected {

@@ -1,6 +1,7 @@
 import { GameMode } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, GameConfigPatch } from "@openfront/engine-api/Schemas";
 import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
+import { toGoldMode } from "@openfront/shared/GoldModes";
 
 // The host edits its lobby through update_game_config, which carries a
 // partial GameConfig. Only the keys listed here are taken from it. gameType
@@ -8,7 +9,7 @@ import { adjustForTeams } from "@openfront/engine-lib/game/TeamAssignment";
 // (handleIntent rejects a switch to Public; listing goes through the
 // authenticated listing endpoint). `pool` is absent because every member of
 // a pool has to agree on it and a patch reaches exactly one GameServer.
-// maxPlayers is handled on its own below.
+// maxPlayers and goldMultiplier are handled on their own below.
 
 // Copied whenever the patch carries them.
 const COPIED_KEYS = [
@@ -42,7 +43,6 @@ const NULLABLE_KEYS = [
   "winThresholdTenths",
   "startDelay",
   "spawnImmunityDuration",
-  "goldMultiplier",
   "startingGold",
   "disableAlliances",
   "customAllianceDuration",
@@ -104,10 +104,19 @@ export function applyGameConfigPatch(
   ) {
     target.maxPlayers = adjustForTeams(target.maxPlayers, target.playerTeams);
   }
+  if (patch.goldMultiplier !== undefined) {
+    target.goldMultiplier = toGoldMode(patch.goldMultiplier);
+  }
   // Unconditional on purpose: the host clears cheats by omitting hostCheats
   // (the full config it sends has hostCheats: undefined when the toggle is
   // off), so `undefined` here means "clear", not "leave unchanged".
-  target.hostCheats = patch.hostCheats;
+  target.hostCheats =
+    typeof patch.hostCheats?.goldMultiplier === "number"
+      ? {
+          ...patch.hostCheats,
+          goldMultiplier: toGoldMode(patch.hostCheats.goldMultiplier),
+        }
+      : patch.hostCheats;
 }
 
 // Whether the host-only cheat block actually grants anything: mere presence

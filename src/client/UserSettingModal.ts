@@ -22,7 +22,10 @@ import "./components/GraphicsPresetTools";
 import "./components/GraphicsSettingsModal";
 import type { GraphicsSettingsModal } from "./components/GraphicsSettingsModal";
 import { hudOpacitySetting } from "./components/ui/HudOpacitySetting";
-import { hudScaleSetting } from "./components/ui/HudScaleSetting";
+import {
+  hudScaleSetting,
+  notificationScaleSetting,
+} from "./components/ui/HudScaleSetting";
 import { menuIcon } from "./components/ui/MenuIcon";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { KeyboardLayoutController } from "./KeyboardLayout";
@@ -1535,6 +1538,7 @@ export class UserSettingModal extends BaseModal {
     return html`
       ${hudOpacitySetting(this.userSettings)}
       ${hudScaleSetting(this.userSettings)}
+      ${notificationScaleSetting(this.userSettings)}
       <!-- Graphics preset -->
       <div class="flex flex-col w-full px-3 py-2 gap-3">
         <div class="flex flex-col min-w-0">

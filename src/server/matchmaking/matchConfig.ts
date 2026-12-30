@@ -8,6 +8,7 @@ import {
   RankedType,
 } from "@openfront/engine-api/game/GameTypes";
 import type { GameConfig } from "@openfront/engine-api/Schemas";
+import { DEFAULT_GOLD_MODE } from "@openfront/shared/GoldModes";
 import {
   RANKED_1V1_MAPS,
   RANKED_3V3_MAPS,
@@ -56,6 +57,7 @@ export function matchGameConfig(
     instantBuild: false,
     randomSpawn: false,
     disabledUnits: [...OFF_BY_DEFAULT_UNITS],
+    goldMultiplier: DEFAULT_GOLD_MODE,
     maxTimerValue: RANKED_TIME_LIMIT_MINUTES,
     ...(teams
       ? { gameMode: GameMode.Team, playerTeams: TEAMS_PER_MATCH }

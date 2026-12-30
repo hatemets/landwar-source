@@ -13,6 +13,7 @@ import {
   DOOMSDAY_CLOCK_SPEEDS,
   DoomsdayClockSpeed,
 } from "@openfront/engine-lib/game/DoomsdayClock";
+import { GOLD_MODES, GoldMode } from "@openfront/shared/GoldModes";
 import { LitElement, TemplateResult, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { setMenuMap } from "../MenuBackdrop";
@@ -103,6 +104,9 @@ export interface GameConfigSettingsData {
   };
   teamCount: {
     selected: TeamCountConfig;
+  };
+  goldMode: {
+    selected: GoldMode;
   };
   options: {
     titleKey: string;
@@ -195,6 +199,28 @@ export class GameConfigSettings extends LitElement {
             @click=${() => choose(index)}
           >
             ${translateText(`difficulty.${key.toLowerCase()}`)}
+          </button>`,
+      )}
+    </div>`;
+  }
+  private renderGoldMode() {
+    const selected = this.settings!.goldMode.selected;
+    return html`<div
+      class="setup-segmented"
+      role="group"
+      aria-label=${translateText("game_settings.gold_multiplier")}
+    >
+      ${GOLD_MODES.map(
+        (goldMode) =>
+          html`<button
+            type="button"
+            class="setup-segmented__option ${
+              selected === goldMode ? "is-selected" : ""
+            }"
+            aria-pressed=${selected === goldMode}
+            @click=${() => this.emit("gold-mode-selected", { goldMode })}
+          >
+            ${translateText("game_settings.gold_mode", { amount: goldMode })}
           </button>`,
       )}
     </div>`;
@@ -308,6 +334,9 @@ export class GameConfigSettings extends LitElement {
         ></map-picker>`,
         this.renderMapSearch(),
       )}
+      <div class="setup-essentials setup-essentials--gold">
+        ${section("game_settings.gold_multiplier", this.renderGoldMode())}
+      </div>
       <div class="setup-essentials">
         ${section("difficulty.difficulty", this.renderDifficulty())}
         ${section("host_modal.mode", this.renderMode())}

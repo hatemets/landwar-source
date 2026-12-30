@@ -10,6 +10,7 @@ import type { EditorCommand } from "@openfront/engine-api/EditorCommands";
 import type { MapFiles } from "@openfront/engine-api/game/MapFiles";
 import type { GameStartInfo } from "@openfront/engine-api/Schemas";
 import { thumbnailPixels as mapThumbnailPixels } from "@openfront/engine-lib/mapgen/Thumbnail";
+import { toGoldMode } from "@openfront/shared/GoldModes";
 import { WorkerClient } from "../WorkerClient";
 import { editorStartInfo } from "./EditorEngine";
 import {
@@ -89,7 +90,14 @@ export async function exportScenario(
 /** The editor's game with the document's settings, which the snapshot keeps. */
 export function exportStartInfo(doc: ScenarioDocument): GameStartInfo {
   const start = editorStartInfo();
-  return { ...start, config: { ...start.config, ...doc.config } };
+  return {
+    ...start,
+    config: {
+      ...start.config,
+      ...doc.config,
+      goldMultiplier: toGoldMode(doc.config.goldMultiplier),
+    },
+  };
 }
 
 async function startWorkerEngine(

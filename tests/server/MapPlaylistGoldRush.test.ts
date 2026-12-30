@@ -4,6 +4,7 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfigSchema } from "@openfront/engine-api/Schemas";
+import { GOLD_MODES } from "@openfront/shared/GoldModes";
 import { SCHEDULED_PUBLIC_GAME_TYPES } from "@openfront/shared/WireSchemas";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -22,7 +23,7 @@ describe("MapPlaylist gold rush games", () => {
     expect(SCHEDULED_PUBLIC_GAME_TYPES).toContain("goldrush");
   });
 
-  it("gives every game a big land and sea map, a 10M or 30M start and x5 or x10 income", async () => {
+  it("gives every game a big land and sea map, a 10M or 30M start and a gold mode", async () => {
     const playlist = new MapPlaylist();
     for (let i = 0; i < 20; i++) {
       const config = await playlist.gameConfig("goldrush");
@@ -30,7 +31,7 @@ describe("MapPlaylist gold rush games", () => {
       expect(GOLD_RUSH_MAPS).toContain(config.gameMap);
       expect(config.gameMode).toBe(GameMode.FFA);
       expect([10_000_000, 30_000_000]).toContain(config.startingGold);
-      expect([5, 10]).toContain(config.goldMultiplier);
+      expect(GOLD_MODES).toContain(config.goldMultiplier);
       expect(config.publicGameModifiers?.startingGold).toBe(
         config.startingGold,
       );
@@ -38,6 +39,12 @@ describe("MapPlaylist gold rush games", () => {
         config.goldMultiplier,
       );
     }
+  });
+
+  it("steps through every gold mode", () => {
+    expect(GOLD_RUSH_ECONOMIES.map((e) => e.goldMultiplier)).toEqual([
+      ...GOLD_MODES,
+    ]);
   });
 
   it("runs each economy once without missiles and once with them", async () => {

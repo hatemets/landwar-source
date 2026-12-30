@@ -16,12 +16,14 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { GameConfig, TeamCountConfig } from "@openfront/engine-api/Schemas";
-import {
-  DEFAULT_GOLD_MULTIPLIER,
-  SAM_CONSTRUCTION_TICKS,
-} from "@openfront/engine-lib/configuration/Config";
+import { SAM_CONSTRUCTION_TICKS } from "@openfront/engine-lib/configuration/Config";
 import { namedTeamSize } from "@openfront/engine-lib/game/TeamAssignment";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import {
+  DEFAULT_GOLD_MODE,
+  GOLD_MODES,
+  GoldMode,
+} from "@openfront/shared/GoldModes";
 import { mapPlayerCounts } from "@openfront/shared/MapPlayerCounts";
 import { ScheduledPublicGameType } from "@openfront/shared/WireSchemas";
 import { logger } from "./Logger";
@@ -67,7 +69,6 @@ type ModifierKey =
   | "startingGold1M"
   | "startingGold5M"
   | "startingGold25M"
-  | "goldMultiplier"
   | "isAlliancesDisabled"
   | "isNukesDisabled"
   | "isSAMsDisabled"
@@ -76,8 +77,9 @@ type ModifierKey =
   | "isDoomsdayClock";
 
 // Each entry represents one "ticket" in the pool. More tickets = higher chance of selection.
-// A rich economy (x6 gold, 5M start) and no missiles are the favourites.
-// A 1M start is the default, so it is not in the pool.
+// A 5M start and no missiles are the favourites. A 1M start is the default, so
+// it is not in the pool. Every special game also has a gold mode, which is not
+// a modifier to roll (see getSpecialConfig).
 const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
   ...Array<ModifierKey>(3).fill("isRandomSpawn"),
   ...Array<ModifierKey>(3).fill("isCompact"),
@@ -86,7 +88,6 @@ const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
   ...Array<ModifierKey>(1).fill("isHardNations"),
   ...Array<ModifierKey>(12).fill("startingGold5M"),
   ...Array<ModifierKey>(3).fill("startingGold25M"),
-  ...Array<ModifierKey>(14).fill("goldMultiplier"),
   ...Array<ModifierKey>(1).fill("isAlliancesDisabled"),
   ...Array<ModifierKey>(10).fill("isNukesDisabled"),
   ...Array<ModifierKey>(1).fill("isSAMsDisabled"),
@@ -99,34 +100,23 @@ const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
 const SPECIAL_FFA_CHANCE = 0.8;
 
 // The ffa, team and open-lobby queues step through these economies in
-// turn. Eight in ten games have a gold multiplier. The two favourites, a 10M
-// start with x5 gold either without missiles or with every missile, come up
-// most. The other two keep the engine's x3 gold.
+// turn: every gold mode once with missiles and once without, alternating.
 interface EconomyPreset {
-  startingGold?: number;
-  goldMultiplier?: number;
+  startingGold: number;
+  goldMultiplier: GoldMode;
   noMissiles?: boolean;
 }
-export const FAVOURITE_NO_MISSILES: EconomyPreset = {
-  startingGold: 10_000_000,
-  goldMultiplier: 5,
-  noMissiles: true,
-};
-export const FAVOURITE_ALL_MISSILES: EconomyPreset = {
-  startingGold: 10_000_000,
-  goldMultiplier: 5,
-};
 export const ECONOMY_ROTATION: readonly EconomyPreset[] = [
-  FAVOURITE_NO_MISSILES,
-  FAVOURITE_ALL_MISSILES,
-  FAVOURITE_NO_MISSILES,
-  FAVOURITE_ALL_MISSILES,
-  { startingGold: 30_000_000, goldMultiplier: 10 },
-  FAVOURITE_NO_MISSILES,
-  FAVOURITE_ALL_MISSILES,
-  {},
   { startingGold: 10_000_000, goldMultiplier: 10, noMissiles: true },
-  { startingGold: 5_000_000 },
+  { startingGold: 10_000_000, goldMultiplier: 25 },
+  { startingGold: 10_000_000, goldMultiplier: 50, noMissiles: true },
+  { startingGold: 10_000_000, goldMultiplier: 100 },
+  { startingGold: 10_000_000, goldMultiplier: 500, noMissiles: true },
+  { startingGold: 10_000_000, goldMultiplier: 10 },
+  { startingGold: 10_000_000, goldMultiplier: 25, noMissiles: true },
+  { startingGold: 10_000_000, goldMultiplier: 50 },
+  { startingGold: 10_000_000, goldMultiplier: 100, noMissiles: true },
+  { startingGold: 10_000_000, goldMultiplier: 500 },
 ];
 
 // One game in NUKE_WARS_EVERY in the ffa queue and the open lobbies is a
@@ -140,9 +130,6 @@ export const NUKE_WARS_MAPS: readonly GameMapType[] = [
 // The share of special games that keep reactors. Every other public game
 // turns them off (OFF_BY_DEFAULT_UNITS).
 const SPECIAL_REACTOR_CHANCE = 0.1;
-
-// The "goldMultiplier" modifier doubles the default gold rate.
-export const SPECIAL_GOLD_MULTIPLIER = 2 * DEFAULT_GOLD_MULTIPLIER;
 
 // Speeds the Doomsday Clock can roll at when it lands in the rotation. Picked
 // per game (see getSpecialConfig) so the pacing varies instead of always being
@@ -209,12 +196,13 @@ const NON_REAL_CATEGORIES: readonly MapCategory[] = [
 // once with them.
 export const GOLD_RUSH_ECONOMIES: readonly {
   startingGold: number;
-  goldMultiplier: number;
+  goldMultiplier: GoldMode;
 }[] = [
-  { startingGold: 10_000_000, goldMultiplier: 5 },
-  { startingGold: 30_000_000, goldMultiplier: 10 },
-  { startingGold: 30_000_000, goldMultiplier: 5 },
   { startingGold: 10_000_000, goldMultiplier: 10 },
+  { startingGold: 30_000_000, goldMultiplier: 25 },
+  { startingGold: 10_000_000, goldMultiplier: 50 },
+  { startingGold: 30_000_000, goldMultiplier: 100 },
+  { startingGold: 10_000_000, goldMultiplier: 500 },
 ];
 // Scheduled and open lobbies are small, so a game fills fast and every
 // player counts. A small map's own cap can make a lobby smaller still.
@@ -286,6 +274,9 @@ export class MapPlaylist {
   // Games handed out so far in the queues that play nuke wars.
   private nukeWarsSlots = { ffa: 0, open: 0 };
   private nukeWarsScheduled = 0;
+
+  // Special games handed out so far, which step through GOLD_MODES.
+  private specialScheduled = 0;
 
   // Rotation weights from the API (see MapWeights.ts).
   private weights: MapWeights = {};
@@ -400,7 +391,8 @@ export class MapPlaylist {
   /**
    * The daily prime-time match: plain FFA on a real-world map at its
    * largest player count, with bots and nations to fill the empty slots.
-   * No modifiers: it is the match a newcomer should understand.
+   * No modifiers but the lowest gold mode: it is the match a newcomer should
+   * understand.
    */
   public async primeTimeConfig(): Promise<GameConfig> {
     const playlist = this.playlists.primeTime;
@@ -418,7 +410,8 @@ export class MapPlaylist {
       maxPlayers,
       gameType: GameType.Public,
       gameMapSize: GameMapSize.Normal,
-      publicGameModifiers: {},
+      publicGameModifiers: { goldMultiplier: DEFAULT_GOLD_MODE },
+      goldMultiplier: DEFAULT_GOLD_MODE,
       difficulty: Difficulty.Medium,
       infiniteGold: false,
       infiniteTroops: false,
@@ -499,14 +492,15 @@ export class MapPlaylist {
   }
 
   /**
-   * A nuke war: two teams on a map split by water, with the favourite
-   * economy and every missile on. The teams can reach each other almost only
+   * A nuke war: two teams on a map split by water, with a 10M start, each
+   * gold mode in turn and every missile on. The teams can reach each other almost only
    * by nukes, so reactors stay off as in every other public game.
    */
   private async nukeWarsConfig(): Promise<GameConfig> {
-    const map =
-      NUKE_WARS_MAPS[this.nukeWarsScheduled++ % NUKE_WARS_MAPS.length]!;
-    const { startingGold, goldMultiplier } = FAVOURITE_ALL_MISSILES;
+    const turn = this.nukeWarsScheduled++;
+    const map = NUKE_WARS_MAPS[turn % NUKE_WARS_MAPS.length]!;
+    const startingGold = 10_000_000;
+    const goldMultiplier = GOLD_MODES[turn % GOLD_MODES.length]!;
     const playerTeams = 2;
     const maxPlayers = this.adjustForTeams(
       await this.lobbyMaxPlayers(map),
@@ -599,6 +593,12 @@ export class MapPlaylist {
     const mode =
       Math.random() < SPECIAL_FFA_CHANCE ? GameMode.FFA : GameMode.Team;
     const map = this.getNextMap("special", mode);
+    // Team games on FourIslands stay on the lowest mode: more gold there
+    // tends to stalemates that last hours.
+    const goldMultiplier =
+      map === GameMapType.FourIslands && mode === GameMode.Team
+        ? GOLD_MODES[0]
+        : GOLD_MODES[this.specialScheduled++ % GOLD_MODES.length]!;
     let playerTeams =
       mode === GameMode.Team ? this.getTeamCount(map) : undefined;
 
@@ -617,11 +617,6 @@ export class MapPlaylist {
     // Duos, Trios, and Quads should not get random spawn (as it defeats the purpose)
     if (playerTeams !== undefined && namedTeamSize(playerTeams) !== undefined) {
       excludedModifiers.push("isRandomSpawn");
-    }
-
-    // No gold multi on FourIslands team games - Too high chance of 3h long stalemates
-    if (map === GameMapType.FourIslands && mode === GameMode.Team) {
-      excludedModifiers.push("goldMultiplier");
     }
 
     // Hard nations modifier only applies when nations are present (not HvN, which is always hard)
@@ -649,7 +644,7 @@ export class MapPlaylist {
     }
 
     // Per-map forced modifiers from info.json. Format: "modifier" (always on)
-    // or "modifier:percentage" (e.g. "goldMultiplier:75" = 75% chance).
+    // or "modifier:percentage" (e.g. "isCompact:75" = 75% chance).
     // Forced modifiers are excluded from the random pool so they don't
     // get rolled twice, but they respect excludedModifiers.
     // Roll percentage chances now so we can count them toward the 3-modifier cap.
@@ -691,7 +686,6 @@ export class MapPlaylist {
       startingGold,
       isCompact,
       isRandomSpawn,
-      goldMultiplier,
       isAlliancesDisabled,
       isHardNations,
       isNukesDisabled,
@@ -709,8 +703,6 @@ export class MapPlaylist {
     if (appliedForced.has("startingGold1M")) startingGold = 1_000_000;
     if (appliedForced.has("startingGold5M")) startingGold = 5_000_000;
     if (appliedForced.has("startingGold25M")) startingGold = 25_000_000;
-    if (appliedForced.has("goldMultiplier"))
-      goldMultiplier = SPECIAL_GOLD_MULTIPLIER;
     if (appliedForced.has("isAlliancesDisabled")) isAlliancesDisabled = true;
     if (appliedForced.has("isNukesDisabled")) isNukesDisabled = true;
     if (appliedForced.has("isSAMsDisabled")) isSAMsDisabled = true;
@@ -732,7 +724,6 @@ export class MapPlaylist {
           !isCompact &&
           !isHardNations &&
           startingGold === undefined &&
-          goldMultiplier === undefined &&
           !isAlliancesDisabled &&
           !isNukesDisabled &&
           !isSAMsDisabled &&
@@ -749,7 +740,6 @@ export class MapPlaylist {
             isRandomSpawn,
             isCompact,
             startingGold,
-            goldMultiplier,
             isAlliancesDisabled,
             isNukesDisabled,
             isSAMsDisabled,
@@ -1069,9 +1059,6 @@ export class MapPlaylist {
           : selected.has("startingGold1M")
             ? 1_000_000
             : undefined,
-      goldMultiplier: selected.has("goldMultiplier")
-        ? SPECIAL_GOLD_MULTIPLIER
-        : undefined,
       isAlliancesDisabled: selected.has("isAlliancesDisabled") || undefined,
       isNukesDisabled: selected.has("isNukesDisabled") || undefined,
       isSAMsDisabled: selected.has("isSAMsDisabled") || undefined,

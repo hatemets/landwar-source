@@ -13,6 +13,11 @@ import { DoomsdayClockSpeed } from "@openfront/engine-lib/game/DoomsdayClock";
 import { UserMeResponse } from "@openfront/shared/ApiSchemas";
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
+  DEFAULT_GOLD_MODE,
+  GoldMode,
+  toGoldMode,
+} from "@openfront/shared/GoldModes";
+import {
   RANKED_1V1_MAPS,
   RANKED_TIME_LIMIT_MINUTES,
 } from "@openfront/shared/RankedMaps";
@@ -104,8 +109,7 @@ const DEFAULT_OPTIONS = {
   randomSpawn: false,
   gameMode: GameMode.FFA,
   teamCount: 2 as TeamCountConfig,
-  goldMultiplier: true,
-  goldMultiplierValue: 3 as number | undefined,
+  goldMode: DEFAULT_GOLD_MODE as GoldMode,
   startingGold: true,
   startingGoldValue: 5 as number | undefined,
   disabledUnits: [...OFF_BY_DEFAULT_UNITS] as UnitType[],
@@ -190,9 +194,7 @@ export class SinglePlayerModal extends BaseModal {
   // medal overview shows a placeholder total meanwhile.
   @state() private eligibleMaps: Set<GameMapType> | null = null;
   @state() private userMeResponse: UserMeResponse | false = false;
-  @state() private goldMultiplier: boolean = DEFAULT_OPTIONS.goldMultiplier;
-  @state() private goldMultiplierValue: number | undefined =
-    DEFAULT_OPTIONS.goldMultiplierValue;
+  @state() private goldMode: GoldMode = DEFAULT_OPTIONS.goldMode;
   @state() private startingGold: boolean = DEFAULT_OPTIONS.startingGold;
   @state() private startingGoldValue: number | undefined =
     DEFAULT_OPTIONS.startingGoldValue;
@@ -421,22 +423,6 @@ export class SinglePlayerModal extends BaseModal {
         .onKeyDown=${this.handleMaxTimerValueKeyDown}
       ></toggle-input-card>`,
       html`<toggle-input-card
-        .labelKey=${"game_settings.gold_multiplier"}
-        .checked=${this.goldMultiplier}
-        .inputId=${"gold-multiplier-value"}
-        .inputMin=${0.1}
-        .inputMax=${1000}
-        .inputStep=${"any"}
-        .inputValue=${this.goldMultiplierValue}
-        .inputAriaLabel=${translateText("game_settings.gold_multiplier")}
-        .inputPlaceholder=${"2.0x"}
-        .defaultInputValue=${2}
-        .minValidOnEnable=${0.1}
-        .onToggle=${this.handleGoldMultiplierToggle}
-        .onChange=${this.handleGoldMultiplierValueChanges}
-        .onKeyDown=${this.handleGoldMultiplierValueKeyDown}
-      ></toggle-input-card>`,
-      html`<toggle-input-card
         .labelKey=${"game_settings.starting_gold"}
         .checked=${this.startingGold}
         .inputId=${"starting-gold-value"}
@@ -509,6 +495,7 @@ export class SinglePlayerModal extends BaseModal {
               teamCount: {
                 selected: this.teamCount,
               },
+              goldMode: { selected: this.goldMode },
               options: {
                 titleKey: "game_settings.options",
                 bots: {
@@ -566,6 +553,7 @@ export class SinglePlayerModal extends BaseModal {
               this.handleConfigDoomsdayClockSpeedSelected
             }
             @game-mode-selected=${this.handleConfigGameModeSelected}
+            @gold-mode-selected=${this.handleConfigGoldModeSelected}
             @team-count-selected=${this.handleConfigTeamCountSelected}
             @bots-changed=${this.handleBotsChange}
             @nations-changed=${this.handleNationsChange}
@@ -613,7 +601,7 @@ export class SinglePlayerModal extends BaseModal {
       this.instantBuild !== DEFAULT_OPTIONS.instantBuild ||
       this.randomSpawn !== DEFAULT_OPTIONS.randomSpawn ||
       this.gameMode !== DEFAULT_OPTIONS.gameMode ||
-      this.goldMultiplier !== DEFAULT_OPTIONS.goldMultiplier ||
+      this.goldMode !== DEFAULT_OPTIONS.goldMode ||
       this.startingGold !== DEFAULT_OPTIONS.startingGold ||
       this.customAlliances !== DEFAULT_OPTIONS.customAlliances ||
       this.customAllianceMinutes !== DEFAULT_OPTIONS.customAllianceMinutes ||
@@ -673,8 +661,7 @@ export class SinglePlayerModal extends BaseModal {
     this.randomSpawn = DEFAULT_OPTIONS.randomSpawn;
     this.teamCount = DEFAULT_OPTIONS.teamCount;
     this.disabledUnits = [...DEFAULT_OPTIONS.disabledUnits];
-    this.goldMultiplier = DEFAULT_OPTIONS.goldMultiplier;
-    this.goldMultiplierValue = DEFAULT_OPTIONS.goldMultiplierValue;
+    this.goldMode = DEFAULT_OPTIONS.goldMode;
     this.startingGold = DEFAULT_OPTIONS.startingGold;
     this.startingGoldValue = DEFAULT_OPTIONS.startingGoldValue;
     this.customAlliances = DEFAULT_OPTIONS.customAlliances;
@@ -812,12 +799,10 @@ export class SinglePlayerModal extends BaseModal {
     this.maxTimerValue = toOptionalNumber(value);
   };
 
-  private handleGoldMultiplierToggle = (
-    checked: boolean,
-    value: number | string | undefined,
+  private handleConfigGoldModeSelected = (
+    e: CustomEvent<{ goldMode: GoldMode }>,
   ) => {
-    this.goldMultiplier = checked;
-    this.goldMultiplierValue = toOptionalNumber(value);
+    this.goldMode = e.detail.goldMode;
   };
 
   private handleStartingGoldToggle = (
@@ -896,22 +881,6 @@ export class SinglePlayerModal extends BaseModal {
     });
 
     this.maxTimerValue = value;
-  };
-
-  private handleGoldMultiplierValueKeyDown = (e: KeyboardEvent) => {
-    preventDisallowedKeys(e, ["+", "-", "e", "E"]);
-  };
-
-  private handleGoldMultiplierValueChanges = (e: Event) => {
-    const input = e.target as HTMLInputElement;
-    const value = parseBoundedFloatFromInput(input, { min: 0.1, max: 1000 });
-
-    if (value === undefined) {
-      this.goldMultiplierValue = undefined;
-      input.value = "";
-    } else {
-      this.goldMultiplierValue = value;
-    }
   };
 
   private handleStartingGoldValueKeyDown = (e: KeyboardEvent) => {
@@ -1071,7 +1040,7 @@ export class SinglePlayerModal extends BaseModal {
       donateGold: false,
       donateTroops: false,
       disabledUnits: [...OFF_BY_DEFAULT_UNITS],
-      goldMultiplier: DEFAULT_OPTIONS.goldMultiplierValue,
+      goldMultiplier: DEFAULT_OPTIONS.goldMode,
       startingGold: (DEFAULT_OPTIONS.startingGoldValue ?? 0) * 1_000_000,
     });
   }
@@ -1102,8 +1071,8 @@ export class SinglePlayerModal extends BaseModal {
         Object.values(UnitType).includes(unit),
       ),
       nations: sliderToNationsConfig(this.nations, this.defaultNationCount),
-      // Off means none: 1x gold and no starting gold, not the engine defaults.
-      goldMultiplier: this.goldMultiplier ? this.goldMultiplierValue : 1,
+      goldMultiplier: this.goldMode,
+      // Off means none, not the engine default.
       startingGold: !this.startingGold
         ? 0
         : this.startingGoldValue !== undefined
@@ -1132,7 +1101,13 @@ export class SinglePlayerModal extends BaseModal {
     };
   }
 
-  private async launch(config: GameConfig): Promise<void> {
+  private async launch(requested: GameConfig): Promise<void> {
+    // Every game is a high-gold one, also a practice 1v1, which names no
+    // multiplier, and "Play again" from a link that names another.
+    const config: GameConfig = {
+      ...requested,
+      goldMultiplier: toGoldMode(requested.goldMultiplier),
+    };
     // Everything past this point awaits something, some of it network-bound.
     // Hold the button in its busy state until join-lobby is away so the wait
     // reads as loading rather than as a dead click.

@@ -48,7 +48,6 @@ const NULLABLE: { [K in keyof GameConfig]?: NonNullable<GameConfig[K]> } = {
   winThresholdTenths: 755,
   startDelay: 10,
   spawnImmunityDuration: 50,
-  goldMultiplier: 2,
   startingGold: 1000,
   disableAlliances: true,
   customAllianceDuration: 5,
@@ -84,6 +83,25 @@ describe("applyGameConfigPatch", () => {
       expect(target[key as keyof GameConfig]).toBeUndefined();
     },
   );
+
+  it("only ever sets one of the gold modes", () => {
+    const target = testGameConfig({ goldMultiplier: 50 });
+    applyGameConfigPatch(target, {});
+    expect(target.goldMultiplier).toBe(50);
+    applyGameConfigPatch(target, { goldMultiplier: 500 });
+    expect(target.goldMultiplier).toBe(500);
+    applyGameConfigPatch(target, {
+      goldMultiplier: 1,
+      hostCheats: { goldMultiplier: 30, infiniteTroops: true },
+    });
+    expect(target.goldMultiplier).toBe(10);
+    expect(target.hostCheats).toEqual({
+      goldMultiplier: 25,
+      infiniteTroops: true,
+    });
+    applyGameConfigPatch(target, { goldMultiplier: null });
+    expect(target.goldMultiplier).toBe(10);
+  });
 
   it("replaces hostCheats unconditionally, so omitting it clears it", () => {
     // The host's full config carries hostCheats: undefined when the toggle
